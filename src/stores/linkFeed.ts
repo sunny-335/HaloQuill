@@ -1,0 +1,394 @@
+import { ref } from 'vue'
+import { defineStore } from 'pinia'
+import {
+  detectLinkFeedSupport,
+  fetchFeedItems,
+  fetchFeedLinks,
+  fetchFeedSummary,
+  fetchUnreadSummary,
+  markFeedItemsRead,
+  refreshLinkFeed,
+  setItemFavorite,
+  setItemRead,
+  setItemReadLater,
+  setItemsHidden,
+  type FeedLink,
+  type FeedQuery,
+  type LinkFeedItem,
+  type LinkFeedItemSummary,
+  type LinkFeedUnreadSummary,
+} from '../lib/linkFeed'
+import { currentAccountOwner } from '../lib/utils'
+import { useSettingsStore } from './settings'
+
+const SUPPORT_PREFIX = 'halo-quill-linkfeed-support'
+const DATA_PREFIX = 'halo-quill-linkfeed-data'
+/** 本地缓存最多保留的条目数，避免占用过多 localStorage。 */
+const MAX_CACHED_ITEMS = 200
+
+export type FeedTab = 'all' | 'unread' | 'favorite' | 'readLater'
+
+function ownerKey(): string {
+  const settings = useSettingsStore()
+  const owner = currentAccountOwner() || settings.config.siteUrl
+  return owner || 'default'
+}
+
+function supportCacheKey(): string {
+  return `${SUPPORT_PREFIX}:${ownerKey()}`
+}
+
+function dataCacheKey(): string {
+  return `${DATA_PREFIX}:${ownerKey()}`
+}
+
+function readSupportCache(): boolean {
+  try {
+    return localStorage.getItem(supportCacheKey()) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeSupportCache(supported: boolean): void {
+  try {
+    if (supported) localStorage.setItem(supportCacheKey(), '1')
+    else localStorage.removeItem(supportCacheKey())
+  } catch {
+    // 忽略：本地存储不可用时只影响首屏菜单出现时机。
+  }
+}
+
+interface CachedData {
+  items: LinkFeedItem[]
+  summary: LinkFeedItemSummary
+  unread: LinkFeedUnreadSummary
+  links: FeedLink[]
+  tab: FeedTab
+  linkFilter: string
+  savedAt: number
+}
+
+function readDataCache(): CachedData | null {
+  try {
+    const raw = localStorage.getItem(dataCacheKey())
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as CachedData
+    if (!parsed || !Array.isArray(parsed.items)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function writeDataCache(
+  items: LinkFeedItem[],
+  summary: LinkFeedItemSummary,
+  unread: LinkFeedUnreadSummary,
+  links: FeedLink[],
+  tab: FeedTab,
+  linkFilter: string,
+): void {
+  try {
+    const snapshot: CachedData = {
+      items: items.slice(0, MAX_CACHED_ITEMS),
+      summary,
+      unread,
+      links,
+      tab,
+      linkFilter,
+      savedAt: Date.now(),
+    }
+    localStorage.setItem(dataCacheKey(), JSON.stringify(snapshot))
+  } catch {
+    // 缓存写入失败（如配额已满）不影响在线浏览。
+  }
+}
+
+function clearDataCache(): void {
+  try {
+    localStorage.removeItem(dataCacheKey())
+  } catch {
+    // 忽略。
+  }
+}
+
+function mergeItems(current: LinkFeedItem[], incoming: LinkFeedItem[]): LinkFeedItem[] {
+  const map = new Map<string, LinkFeedItem>()
+  for (const item of current) map.set(item.id, item)
+  for (const item of incoming) map.set(item.id, item)
+  // 保持 current 在前，incoming 追加在末尾（游标分页本身已按时间倒序）。
+  const result: LinkFeedItem[] = []
+  for (const item of current) {
+    const merged = map.get(item.id)
+    if (merged) {
+      result.push(merged)
+      map.delete(item.id)
+    }
+  }
+  for (const item of incoming) {
+    const merged = map.get(item.id)
+    if (merged) result.push(merged)
+  }
+  return result
+}
+
+/**
+ * 「订阅」是可选插件（plugin-links 的 RSS 订阅），未安装/未启用时导航中不出现。
+ * 已抓取的 RSS 条目会缓存到本地，进入页面先渲染缓存再异步刷新。
+ */
+export const useFeedStore = defineStore('linkFeed', () => {
+  // 插件支持检测（按账号缓存，与瞬间一致）
+  const supported = ref(readSupportCache())
+  const checked = ref(false)
+  const checking = ref(false)
+
+  // 订阅数据
+  const items = ref<LinkFeedItem[]>([])
+  const hasNext = ref(false)
+  const loading = ref(false)
+  const loadingMore = ref(false)
+  const error = ref('')
+  const loaded = ref(false)
+  const tab = ref<FeedTab>('all')
+  const linkFilter = ref('')
+  const summary = ref<LinkFeedItemSummary>({ hiddenCount: 0, favoriteCount: 0, readLaterCount: 0 })
+  const unread = ref<LinkFeedUnreadSummary>({ totalUnreadCount: 0, unreadCountsByLinkName: {} })
+  const links = ref<FeedLink[]>([])
+
+  let nextBeforePublishedAt: string | null = null
+  let nextBeforeId: string | null = null
+
+  async function detect(force = false): Promise<void> {
+    if (checking.value) return
+    if (checked.value && !force) return
+    const settings = useSettingsStore()
+    if (!settings.isConfigured) {
+      supported.value = false
+      checked.value = true
+      return
+    }
+    checking.value = true
+    try {
+      const result = await detectLinkFeedSupport(settings.config)
+      supported.value = result
+      writeSupportCache(result)
+    } finally {
+      checked.value = true
+      checking.value = false
+    }
+  }
+
+  function reset(): void {
+    supported.value = false
+    checked.value = false
+    items.value = []
+    loaded.value = false
+    clearDataCache()
+  }
+
+  function queryForCurrent(): FeedQuery {
+    const query: FeedQuery = { limit: 30 }
+    if (linkFilter.value) query.linkName = linkFilter.value
+    if (tab.value === 'unread') query.read = false
+    else if (tab.value === 'favorite') query.favorite = true
+    else if (tab.value === 'readLater') query.readLater = true
+    return query
+  }
+
+  function persist(): void {
+    writeDataCache(items.value, summary.value, unread.value, links.value, tab.value, linkFilter.value)
+  }
+
+  /** 先用本地缓存渲染，再异步从 Halo 拉取最新数据。 */
+  async function load(): Promise<void> {
+    const cached = readDataCache()
+    if (cached && !items.value.length) {
+      items.value = cached.items
+      summary.value = cached.summary
+      unread.value = cached.unread
+      links.value = cached.links
+      if (cached.tab) tab.value = cached.tab
+      if (cached.linkFilter) linkFilter.value = cached.linkFilter
+      loaded.value = true
+    }
+    loading.value = true
+    error.value = ''
+    const settings = useSettingsStore().config
+    try {
+      const [page, sum, unreadSum, linkList] = await Promise.all([
+        fetchFeedItems(settings, queryForCurrent()),
+        fetchFeedSummary(settings).catch(() => null),
+        fetchUnreadSummary(settings).catch(() => null),
+        fetchFeedLinks(settings).catch(() => []),
+      ])
+      items.value = page.items
+      hasNext.value = page.hasNext
+      nextBeforePublishedAt = page.nextBeforePublishedAt
+      nextBeforeId = page.nextBeforeId
+      if (sum) summary.value = sum
+      if (unreadSum) unread.value = unreadSum
+      links.value = linkList
+      loaded.value = true
+      persist()
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '订阅加载失败'
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function loadMore(): Promise<void> {
+    if (!hasNext.value || loadingMore.value) return
+    loadingMore.value = true
+    try {
+      const settings = useSettingsStore().config
+      const query: FeedQuery = {
+        ...queryForCurrent(),
+        beforePublishedAt: nextBeforePublishedAt ?? undefined,
+        beforeId: nextBeforeId ?? undefined,
+      }
+      const page = await fetchFeedItems(settings, query)
+      items.value = mergeItems(items.value, page.items)
+      hasNext.value = page.hasNext
+      nextBeforePublishedAt = page.nextBeforePublishedAt
+      nextBeforeId = page.nextBeforeId
+      persist()
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '加载更多失败'
+    } finally {
+      loadingMore.value = false
+    }
+  }
+
+  function reload(): Promise<void> {
+    loaded.value = false
+    return load()
+  }
+
+  function selectTab(next: FeedTab): void {
+    if (tab.value === next) return
+    tab.value = next
+    items.value = []
+    loaded.value = false
+    void load()
+  }
+
+  function selectLink(name: string): void {
+    if (linkFilter.value === name) return
+    linkFilter.value = name
+    items.value = []
+    loaded.value = false
+    void load()
+  }
+
+  function updateLocal(id: string, patch: Partial<LinkFeedItem>): void {
+    const item = items.value.find((entry) => entry.id === id)
+    if (item) Object.assign(item, patch)
+  }
+
+  async function toggleRead(id: string): Promise<void> {
+    const item = items.value.find((entry) => entry.id === id)
+    if (!item) return
+    const next = !item.read
+    updateLocal(id, { read: next })
+    if (next) {
+      unread.value.totalUnreadCount = Math.max(0, unread.value.totalUnreadCount - 1)
+      if (item.linkName && unread.value.unreadCountsByLinkName[item.linkName] !== undefined) {
+        unread.value.unreadCountsByLinkName[item.linkName] = Math.max(
+          0,
+          unread.value.unreadCountsByLinkName[item.linkName] - 1,
+        )
+      }
+    } else {
+      unread.value.totalUnreadCount += 1
+      if (item.linkName) {
+        unread.value.unreadCountsByLinkName[item.linkName] =
+          (unread.value.unreadCountsByLinkName[item.linkName] ?? 0) + 1
+      }
+    }
+    persist()
+    const ok = await setItemRead(useSettingsStore().config, id, next).catch(() => false)
+    if (!ok) updateLocal(id, { read: !next })
+  }
+
+  async function toggleFavorite(id: string): Promise<void> {
+    const item = items.value.find((entry) => entry.id === id)
+    if (!item) return
+    const next = !item.favorite
+    updateLocal(id, { favorite: next })
+    summary.value.favoriteCount = Math.max(0, summary.value.favoriteCount + (next ? 1 : -1))
+    persist()
+    const ok = await setItemFavorite(useSettingsStore().config, id, next).catch(() => false)
+    if (!ok) {
+      updateLocal(id, { favorite: !next })
+      summary.value.favoriteCount = Math.max(0, summary.value.favoriteCount + (next ? -1 : 1))
+    }
+  }
+
+  async function toggleReadLater(id: string): Promise<void> {
+    const item = items.value.find((entry) => entry.id === id)
+    if (!item) return
+    const next = !item.readLater
+    updateLocal(id, { readLater: next })
+    summary.value.readLaterCount = Math.max(0, summary.value.readLaterCount + (next ? 1 : -1))
+    persist()
+    const ok = await setItemReadLater(useSettingsStore().config, id, next).catch(() => false)
+    if (!ok) {
+      updateLocal(id, { readLater: !next })
+      summary.value.readLaterCount = Math.max(0, summary.value.readLaterCount + (next ? -1 : 1))
+    }
+  }
+
+  async function markAllRead(): Promise<number> {
+    const result = await markFeedItemsRead(useSettingsStore().config, linkFilter.value || undefined)
+    for (const item of items.value) {
+      if (!item.read) item.read = true
+    }
+    unread.value.totalUnreadCount = 0
+    unread.value.unreadCountsByLinkName = {}
+    persist()
+    return result.updatedCount
+  }
+
+  async function hideItem(id: string): Promise<void> {
+    await setItemsHidden(useSettingsStore().config, [id], true)
+    items.value = items.value.filter((entry) => entry.id !== id)
+    persist()
+  }
+
+  async function refreshSource(name: string): Promise<void> {
+    await refreshLinkFeed(useSettingsStore().config, name)
+    await reload()
+  }
+
+  return {
+    supported,
+    checked,
+    checking,
+    detect,
+    reset,
+    items,
+    hasNext,
+    loading,
+    loadingMore,
+    error,
+    loaded,
+    tab,
+    linkFilter,
+    summary,
+    unread,
+    links,
+    load,
+    loadMore,
+    reload,
+    selectTab,
+    selectLink,
+    toggleRead,
+    toggleFavorite,
+    toggleReadLater,
+    markAllRead,
+    hideItem,
+    refreshSource,
+  }
+})

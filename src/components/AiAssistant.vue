@@ -263,13 +263,13 @@
             <button type="button" class="primary-action mt-4 w-full" :disabled="!canRun" @click="runTaxonomy"><Tags :size="14" /> 开始分析</button>
           </template>
           <template v-else>
-            <p class="text-[11px] leading-5 text-zinc-400">默认全部不选中。标记「已有」的会直接复用，其余的在你确认后才会新建。</p>
+            <p class="text-[11px] leading-5 text-zinc-400">已勾选的为当前正在使用的分类/标签，取消勾选即可移除；勾选新建议后会在确认时新建。</p>
 
             <section class="mt-4">
-              <h3 class="text-[11px] font-medium text-zinc-500">分类建议</h3>
+              <h3 class="text-[11px] font-medium text-zinc-500">分类</h3>
               <div class="mt-2 flex flex-wrap gap-2">
                 <button
-                  v-for="name in suggestions.categories"
+                  v-for="name in displayedCategories"
                   :key="`c-${name}`"
                   type="button"
                   class="chip"
@@ -279,15 +279,15 @@
                   {{ name }}
                   <span v-if="isExistingCategory(name)" class="chip-badge">已有</span>
                 </button>
-                <span v-if="!suggestions.categories.length" class="text-[11px] text-zinc-400">没有合适的分类建议</span>
+                <span v-if="!displayedCategories.length" class="text-[11px] text-zinc-400">暂无分类</span>
               </div>
             </section>
 
             <section class="mt-4">
-              <h3 class="text-[11px] font-medium text-zinc-500">标签建议</h3>
+              <h3 class="text-[11px] font-medium text-zinc-500">标签</h3>
               <div class="mt-2 flex flex-wrap gap-2">
                 <button
-                  v-for="name in suggestions.tags"
+                  v-for="name in displayedTags"
                   :key="`t-${name}`"
                   type="button"
                   class="chip"
@@ -297,12 +297,12 @@
                   {{ name }}
                   <span v-if="isExistingTag(name)" class="chip-badge">已有</span>
                 </button>
-                <span v-if="!suggestions.tags.length" class="text-[11px] text-zinc-400">没有合适的标签建议</span>
+                <span v-if="!displayedTags.length" class="text-[11px] text-zinc-400">暂无标签</span>
               </div>
             </section>
 
-            <button type="button" class="primary-action mt-5 w-full" :disabled="!selectedCategories.size && !selectedTags.size" @click="confirmTaxonomies">
-              <Check :size="14" /> 确认使用（{{ selectedCategories.size + selectedTags.size }} 项）
+            <button type="button" class="primary-action mt-5 w-full" @click="confirmTaxonomies">
+              <Check :size="14" /> 确认应用（{{ selectedCategories.size + selectedTags.size }} 项）
             </button>
             <button type="button" class="secondary-action mt-2 w-full" @click="runTaxonomy"><RefreshCw :size="14" /> 重新分析</button>
           </template>
@@ -342,8 +342,14 @@ const props = defineProps<{
   /** 光标前的正文，用于续写时提供上下文 */
   contextText: string
   paragraphs: string[]
+  /** Halo 站点全部已有分类的显示名，用于判断「已有」避免重复新建。 */
   categories: string[]
+  /** Halo 站点全部已有标签的显示名。 */
   tags: string[]
+  /** 当前草稿已选中的分类显示名，用于预填与「取消勾选即移除」。 */
+  currentCategories: string[]
+  /** 当前草稿已选中的标签显示名。 */
+  currentTags: string[]
 }>()
 
 const emit = defineEmits<{
@@ -434,6 +440,29 @@ const selectionExcerpt = computed(() => {
 
 const existingCategoryNames = computed(() => new Set(props.categories.map((name) => name.trim().toLowerCase())))
 const existingTagNames = computed(() => new Set(props.tags.map((name) => name.trim().toLowerCase())))
+
+/** 合并「当前已选」与「AI 建议」，去重后展示：当前项即使 AI 没建议也会列出，便于取消勾选移除。 */
+function mergeUnique(current: string[], suggested: string[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const name of [...current, ...suggested]) {
+    const trimmed = name.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+  }
+  return result
+}
+const displayedCategories = computed(() => mergeUnique(props.currentCategories, suggestions.value.categories))
+const displayedTags = computed(() => mergeUnique(props.currentTags, suggestions.value.tags))
+
+/** 以草稿当前选择为初始状态：已选的默认勾选，新建议默认不勾选。 */
+function seedSelectionFromCurrent(): void {
+  selectedCategories.value = new Set(props.currentCategories.map((name) => name.trim()).filter(Boolean))
+  selectedTags.value = new Set(props.currentTags.map((name) => name.trim()).filter(Boolean))
+}
 
 watch(() => props.show, (visible) => {
   if (!visible) {
@@ -643,8 +672,8 @@ async function runTaxonomy(): Promise<void> {
       temperature: Math.min(0.5, ai.settings.temperature),
       signal,
     })
-    selectedCategories.value = new Set()
-    selectedTags.value = new Set()
+    // 已选的当前分类/标签默认保留勾选，新建议默认不勾选；用户取消勾选即为移除。
+    seedSelectionFromCurrent()
     taxonomyGenerated.value = true
   } catch (caught) {
     if (!isAborted(caught)) fail(caught)

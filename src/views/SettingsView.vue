@@ -101,6 +101,10 @@
           </div>
         </section>
 
+        <AiSettingsCard />
+
+        <PushSettingsCard v-if="pwaMode" />
+
         <!-- 编辑器快捷键只在桌面端有意义（移动端没有物理键盘），小屏隐藏 -->
         <section class="settings-card hidden md:block">
           <div class="mb-5 flex items-start gap-3">
@@ -115,10 +119,6 @@
             </label>
           </div>
         </section>
-
-        <AiSettingsCard />
-
-        <PushSettingsCard v-if="pwaMode" />
 
         <section class="settings-card">
           <div class="mb-5 flex items-start gap-3">

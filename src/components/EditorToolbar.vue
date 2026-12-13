@@ -1,5 +1,5 @@
 <template>
-  <div class="relative shrink-0 border-t border-zinc-200/80 bg-white/95 pb-1 backdrop-blur-xl">
+  <div ref="rootEl" class="relative shrink-0 border-t border-zinc-200/80 bg-white/95 pb-1 backdrop-blur-xl">
     <div v-if="uploading" class="absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-zinc-100" role="progressbar" :aria-valuenow="uploadProgress" aria-valuemin="0" aria-valuemax="100">
       <div class="h-full bg-zinc-800 transition-[width]" :style="{ width: `${uploadProgress}%` }" />
     </div>
@@ -142,7 +142,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import type { ActionSheetAction } from 'vant'
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine,
@@ -172,6 +172,16 @@ const emit = defineEmits<{
   'table-insert': [options: { rows: number; cols: number; header: boolean }]
   'code-language': [language: string]
 }>()
+
+// 触屏上点击工具栏按钮不应让编辑器失焦/抢焦，避免误呼出或收起输入法键盘；
+// 仅对按钮阻止默认行为（pointerdown.preventDefault 不阻断后续 click），保留工具栏的横向滑动。
+const rootEl = ref<HTMLElement>()
+function onToolbarPointerDown(event: PointerEvent): void {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button')) event.preventDefault()
+}
+onMounted(() => rootEl.value?.addEventListener('pointerdown', onToolbarPointerDown))
+onBeforeUnmount(() => rootEl.value?.removeEventListener('pointerdown', onToolbarPointerDown))
 
 const showHeadings = ref(false)
 const showLists = ref(false)

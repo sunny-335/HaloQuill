@@ -38,6 +38,14 @@
           </div>
         </section>
 
+        <section v-if="stats" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div v-for="card in statCards" :key="card.label" class="stat-card">
+            <span class="stat-icon"><component :is="card.icon" :size="16" stroke-width="1.8" /></span>
+            <span class="mt-2 block text-xl font-semibold tracking-tight text-zinc-900 md:text-2xl">{{ formatStat(card.value) }}</span>
+            <span class="mt-0.5 block text-[11px] text-zinc-400">{{ card.label }}</span>
+          </div>
+        </section>
+
         <section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
           <RouterLink v-for="item in shortcuts" :key="item.name" :to="{ name: item.name }" class="quick-card">
             <span class="quick-icon"><component :is="item.icon" :size="18" stroke-width="1.8" /></span>
@@ -78,10 +86,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChevronRight, FileText, Files, Images, PenLine, Plus, Settings, Zap } from 'lucide-vue-next'
+import { ChevronRight, Eye, FileText, Files, Images, MessageSquare, PenLine, Plus, Settings, Type, Zap } from 'lucide-vue-next'
 import { excerpt, formatDate } from '../lib/utils'
+import { cachedTotalWords, fetchDashboardStats, refreshTotalWords, type DashboardStats } from '../lib/stats'
 import { useDraftStore } from '../stores/drafts'
 import { useMomentsStore } from '../stores/moments'
 import { useSettingsStore } from '../stores/settings'
@@ -92,6 +101,34 @@ const store = useDraftStore()
 const settings = useSettingsStore()
 const moments = useMomentsStore()
 const online = useOnline()
+const stats = ref<DashboardStats | null>(null)
+const words = ref(0)
+
+const statCards = computed(() => [
+  { label: '文章数', value: stats.value?.posts ?? 0, icon: FileText },
+  { label: '评论数', value: stats.value?.comments ?? 0, icon: MessageSquare },
+  { label: '总字数', value: words.value, icon: Type },
+  { label: '浏览量', value: stats.value?.visits ?? 0, icon: Eye },
+])
+
+function formatStat(value: number): string {
+  return new Intl.NumberFormat('zh-CN').format(Math.max(0, Math.floor(value)))
+}
+
+async function loadStats(): Promise<void> {
+  if (!settings.isConfigured) return
+  try {
+    stats.value = await fetchDashboardStats(settings.config)
+  } catch {
+    // 统计接口不可用时静默隐藏该区块，不影响首页其它内容。
+  }
+  // 总字数基于本地缓存增量计算（只重抓版本变化的文章），完成后自动更新。
+  void refreshTotalWords(settings.config)
+    .then((total) => {
+      words.value = total
+    })
+    .catch(() => undefined)
+}
 
 const recent = computed(() => store.activeDrafts[0] ?? null)
 const recentList = computed(() => store.activeDrafts.slice(0, 5))
@@ -138,6 +175,8 @@ async function openDraft(id: string): Promise<void> {
 
 onMounted(() => {
   void store.initialize()
+  words.value = cachedTotalWords(settings.config)
+  void loadStats()
 })
 </script>
 
@@ -150,5 +189,11 @@ onMounted(() => {
 }
 .quick-icon {
   @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-600;
+}
+.stat-card {
+  @apply rounded-xl border border-zinc-200/80 bg-white p-4 shadow-sm transition hover:shadow;
+}
+.stat-icon {
+  @apply flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-500;
 }
 </style>

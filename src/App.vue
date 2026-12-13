@@ -35,7 +35,7 @@
       </nav>
     </aside>
 
-    <main class="h-dvh min-w-0 flex-1 overflow-hidden pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">
+    <main class="h-dvh min-w-0 flex-1 overflow-hidden md:pb-0" :class="isEditor ? '' : 'pb-[calc(3.75rem+env(safe-area-inset-bottom))]'">
       <RouterView v-slot="{ Component }">
         <Transition name="page" mode="out-in">
           <component :is="Component" />
@@ -43,20 +43,66 @@
       </RouterView>
     </main>
 
+    <!-- 「更多」二级菜单遮罩 -->
+    <Transition name="fade">
+      <div
+        v-if="moreOpen && !isEditor"
+        class="fixed inset-0 z-30 bg-black/20 md:hidden"
+        @click="moreOpen = false"
+      />
+    </Transition>
+
+    <!-- 「更多」二级菜单面板 -->
+    <Transition name="sheet-up">
+      <div
+        v-if="moreOpen && !isEditor"
+        class="fixed inset-x-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom)+0.5rem)] z-30 grid grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 bg-white/95 p-2 shadow-xl backdrop-blur-xl md:hidden"
+      >
+        <RouterLink
+          v-for="item in moreItems"
+          :key="item.name"
+          :to="{ name: item.name }"
+          class="flex flex-col items-center gap-1 rounded-xl px-2 py-2.5 text-zinc-500 transition active:bg-zinc-100"
+          active-class="!bg-zinc-100 !text-zinc-900"
+          @click="moreOpen = false"
+        >
+          <component :is="item.icon" :size="20" stroke-width="1.8" />
+          <span class="text-[11px] font-medium">{{ item.label }}</span>
+        </RouterLink>
+      </div>
+    </Transition>
+
     <nav
+      v-show="!isEditor"
       class="safe-bottom fixed inset-x-0 bottom-0 z-40 flex h-[calc(3.75rem+env(safe-area-inset-bottom))] items-start justify-around border-t border-zinc-200/80 bg-white/95 px-1 pt-1.5 backdrop-blur-xl md:hidden"
       aria-label="主导航"
     >
-      <RouterLink
-        v-for="item in navigation"
-        :key="item.name"
-        :to="{ name: item.name }"
-        class="flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-zinc-400 transition active:bg-zinc-100"
-        active-class="!text-zinc-900"
-      >
-        <component :is="item.icon" :size="20" stroke-width="1.8" />
-        <span class="text-[10px] font-medium">{{ item.label }}</span>
-      </RouterLink>
+      <template v-for="entry in mobileNavigation" :key="entry.kind === 'more' ? 'more' : entry.name">
+        <button
+          v-if="entry.kind === 'more'"
+          type="button"
+          class="flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl transition active:bg-zinc-100"
+          :class="moreOpen ? 'text-zinc-900' : 'text-zinc-400'"
+          :aria-expanded="moreOpen"
+          aria-label="更多菜单"
+          @click="moreOpen = !moreOpen"
+        >
+          <LayoutGrid :size="20" stroke-width="1.8" />
+          <span class="flex items-center gap-0.5 text-[10px] font-medium">
+            更多
+            <ChevronUp :size="10" :class="moreOpen ? 'rotate-180' : ''" />
+          </span>
+        </button>
+        <RouterLink
+          v-else
+          :to="{ name: entry.name }"
+          class="flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-zinc-400 transition active:bg-zinc-100"
+          active-class="!text-zinc-900"
+        >
+          <component :is="entry.icon" :size="20" stroke-width="1.8" />
+          <span class="text-[10px] font-medium">{{ entry.label }}</span>
+        </RouterLink>
+      </template>
     </nav>
   </div>
 
@@ -69,11 +115,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
-import { Files, House, Images, MessageSquare, PenLine, Plus, Settings, Zap } from 'lucide-vue-next'
+import { ChevronUp, Files, House, Images, LayoutGrid, MessageSquare, PenLine, Plus, Rss, Settings, Zap } from 'lucide-vue-next'
 import PatDialog from './components/PatDialog.vue'
 import UpdatePrompt from './components/UpdatePrompt.vue'
 import { useAuthStore } from './stores/auth'
 import { useDraftStore } from './stores/drafts'
+import { useFeedStore } from './stores/linkFeed'
 import { useMomentsStore } from './stores/moments'
 import { useSettingsStore } from './stores/settings'
 import { dialogConfirmColor } from './stores/theme'
@@ -116,6 +163,7 @@ const router = useRouter()
 const draftsStore = useDraftStore()
 const auth = useAuthStore()
 const momentsStore = useMomentsStore()
+const feedStore = useFeedStore()
 const settings = useSettingsStore()
 let offPushMessage: (() => void) | null = null
 let offPushError: (() => void) | null = null
@@ -124,15 +172,59 @@ let stopForegroundAlerts: (() => void) | null = null
 // 回到前台时按此间隔重新登记推送订阅，避免服务器数据被清空后推送永久失效。
 const PUSH_REARM_INTERVAL_MS = 30 * 60 * 1000
 let lastArmAt = 0
-// 「瞬间」是可选插件，未安装或未启用时不出现该菜单。
+// 「瞬间」「订阅」是可选插件，未安装或未启用时不出现该菜单。
 const navigation = computed<NavItem[]>(() => {
-  if (!momentsStore.supported) return baseNavigation
   const items = [...baseNavigation]
-  items.splice(2, 0, { name: 'moments', label: '瞬间', icon: Zap })
+  const insert: NavItem[] = []
+  if (momentsStore.supported) insert.push({ name: 'moments', label: '瞬间', icon: Zap })
+  if (feedStore.supported) insert.push({ name: 'subscriptions', label: '订阅', icon: Rss })
+  if (insert.length) items.splice(2, 0, ...insert)
   return items
 })
+
+type MobileNavEntry =
+  | { kind: 'route'; name: string; label: string; icon: unknown }
+  | { kind: 'more' }
+
+/**
+ * 移动端底部导航固定顺序：首页、文章、更多、瞬间、订阅。
+ * 「更多」展开二级菜单承载其余入口（评论、附件库、设置），避免选项过多挤压。
+ * 瞬间/订阅按插件可用性出现，缺失时自动收窄，更多始终居中。
+ */
+const mobileNavigation = computed<MobileNavEntry[]>(() => {
+  const items: MobileNavEntry[] = [
+    { kind: 'route', name: 'home', label: '首页', icon: House },
+    { kind: 'route', name: 'drafts', label: '文章', icon: Files },
+    { kind: 'more' },
+  ]
+  if (momentsStore.supported) {
+    items.push({ kind: 'route', name: 'moments', label: '瞬间', icon: Zap })
+  }
+  if (feedStore.supported) {
+    items.push({ kind: 'route', name: 'subscriptions', label: '订阅', icon: Rss })
+  }
+  return items
+})
+
+/** 「更多」二级菜单中的入口。 */
+const moreItems: NavItem[] = [
+  { name: 'comments', label: '评论', icon: MessageSquare },
+  { name: 'attachments', label: '附件库', icon: Images },
+  { name: 'settings', label: '设置', icon: Settings },
+]
+
+const moreOpen = ref(false)
+watch(
+  () => route.name,
+  () => {
+    moreOpen.value = false
+  },
+)
+
 const patVisible = ref(false)
 const isLoginPage = computed(() => route.name === 'login')
+/** 编辑器页面沉浸式写作：移动端隐藏底部导航栏，让出全屏空间给正文与工具栏。 */
+const isEditor = computed(() => route.name === 'editor')
 
 async function newDraft() {
   await draftsStore.persistCurrent()
@@ -142,8 +234,9 @@ async function newDraft() {
 
 async function retryPendingSync() {
   await draftsStore.retryFailed()
-  // 网络恢复后重新检测瞬间插件，避免启动时离线导致菜单一直缺失。
+  // 网络恢复后重新检测可选插件，避免启动时离线导致菜单一直缺失。
   void momentsStore.detect(true)
+  void feedStore.detect(true)
 }
 
 /**
@@ -193,6 +286,7 @@ watch(
     await draftsStore.initialize()
     await draftsStore.ensureFirstRunDraft()
     void momentsStore.detect()
+    void feedStore.detect()
     window.addEventListener('online', retryPendingSync)
     window.addEventListener('focus', refreshFromRemote)
     document.addEventListener('visibilitychange', onVisibilityChange)
@@ -355,5 +449,22 @@ onBeforeUnmount(() => {
 }
 .nav-link {
   @apply flex h-11 items-center gap-3 rounded-xl px-3 text-sm text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900;
+}
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 160ms ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+.sheet-up-enter-active,
+.sheet-up-leave-active {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 200ms ease;
+}
+.sheet-up-enter-from,
+.sheet-up-leave-to {
+  opacity: 0;
+  transform: translateY(12px);
 }
 </style>

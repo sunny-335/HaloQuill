@@ -1,5 +1,5 @@
 <template>
-  <section class="flex h-full min-h-0 flex-col bg-white">
+  <section class="flex h-full min-h-0 flex-col bg-white" :style="keyboardStyle">
     <header class="flex h-16 shrink-0 items-center justify-between border-b border-zinc-100 px-3 md:px-6">
       <div class="flex min-w-0 items-center gap-1 md:gap-3">
         <button type="button" class="header-icon shrink-0" aria-label="返回文章列表" title="返回文章列表" @click="backToArticles"><ArrowLeft :size="19" stroke-width="1.8" /></button>
@@ -8,13 +8,13 @@
           <p class="mt-0.5 truncate text-[10px] text-zinc-400">{{ saveLabel }}</p>
         </div>
       </div>
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="flex shrink-0 items-center gap-0.5 md:gap-1">
         <span class="mr-1 shrink-0 text-[11px] text-zinc-400">{{ characterCount }} 字</span>
         <button type="button" class="header-icon" aria-label="AI 助手" title="AI 助手" @click="openAi"><Sparkles :size="19" stroke-width="1.8" /></button>
         <button type="button" class="header-icon" aria-label="文章设置" title="文章设置" @click="showPostSettings = true"><Settings2 :size="19" stroke-width="1.8" /></button>
         <button v-if="canPreview" type="button" class="header-icon md:!w-auto md:gap-2 md:px-3" aria-label="主题预览" title="在当前主题中预览（需浏览器已登录 Halo 控制台）" @click="openPreview"><Eye :size="19" stroke-width="1.8" /><span class="hidden text-xs font-medium md:inline">预览</span></button>
         <button type="button" class="header-icon md:!w-auto md:gap-2 md:px-3" aria-label="保存到 Halo" title="保存到 Halo" :disabled="draft?.syncStatus === 'syncing'" @click="saveToHalo"><CloudUpload :size="19" stroke-width="1.8" /><span class="hidden text-xs font-medium md:inline">保存</span></button>
-        <button type="button" class="ml-1 h-10 rounded-xl bg-zinc-900 px-4 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-700 disabled:opacity-40" :disabled="draft?.syncStatus === 'syncing'" @click="publish">发布</button>
+        <button type="button" class="ml-1 h-10 rounded-xl bg-zinc-900 px-3 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-700 disabled:opacity-40 md:px-4" :disabled="draft?.syncStatus === 'syncing'" @click="publish">发布</button>
       </div>
     </header>
 
@@ -118,6 +118,8 @@
       :paragraphs="aiParagraphs"
       :categories="categories.map((item) => item.spec.displayName)"
       :tags="tags.map((item) => item.spec.displayName)"
+      :current-categories="currentCategoryDisplayNames"
+      :current-tags="currentTagDisplayNames"
       @apply-selection="applyAiSelection"
       @apply-paragraphs="applyAiParagraphs"
       @insert-polished="insertPolishedAtEnd"
@@ -294,7 +296,7 @@ function updateSlash(instance: Editor): void {
   slash.query = match[1]
   slash.from = Math.max(0, $from.pos - match[1].length - 1)
   slash.left = Math.max(8, Math.min(coords.left, window.innerWidth - 272))
-  slash.top = Math.max(8, Math.min(coords.bottom + 6, window.innerHeight - 330))
+  slash.top = Math.max(8, Math.min(coords.bottom + 6, visibleViewportHeight() - 330))
   slash.index = Math.min(slash.index, Math.max(0, slashItems.value.length - 1))
   slash.open = true
 }
@@ -744,6 +746,33 @@ function editorChain() {
   const instance = editor.value
   if (!instance) return null
   return isCoarsePointer() ? instance.chain() : instance.chain().focus()
+}
+
+/** 键盘弹起时让编辑器贴合可视视口，使底部工具栏悬浮在键盘上方。
+ *  现代浏览器已由 viewport meta 的 interactive-widget=resizes-content 自动收缩布局，
+ *  这里用 visualViewport 做兜底，兼容未收缩布局视口的环境（如旧版 iOS Safari）。 */
+const isTouch = computed(() => isCoarsePointer())
+const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 0)
+const viewportOffsetTop = ref(0)
+const keyboardInset = computed(() => {
+  if (typeof window === 'undefined' || !isTouch.value) return 0
+  const vh = window.innerHeight
+  const inset = vh - viewportHeight.value - viewportOffsetTop.value
+  return Math.max(0, Math.min(inset, vh * 0.7))
+})
+const keyboardStyle = computed(() => {
+  if (keyboardInset.value <= 0) return undefined
+  return { height: `${viewportHeight.value}px`, marginTop: `${viewportOffsetTop.value}px` }
+})
+function syncViewport(): void {
+  const vv = window.visualViewport
+  if (!vv) return
+  viewportHeight.value = vv.height
+  viewportOffsetTop.value = vv.offsetTop
+}
+/** 供浮层定位使用：取可视视口高度（键盘弹起时小于 window.innerHeight）。 */
+function visibleViewportHeight(): number {
+  return window.visualViewport?.height ?? window.innerHeight
 }
 
 function runCommand(command: EditorCommand): void {
@@ -1249,46 +1278,73 @@ function fillAiTitle(title: string): void {
   onDirty()
 }
 
+/**
+ * 把草稿里存的分类/标签值统一解析成显示名：可能是 metadata.name，
+ * 也可能是旧版误存的 displayName，两种都兼容，传给 AI 面板做预填与去重。
+ */
+function resolveTaxonomyDisplayNames(list: HaloTaxonomy[], stored: string[] | undefined): string[] {
+  if (!stored?.length) return []
+  const byName = new Map(list.map((item) => [item.metadata.name, item.spec.displayName]))
+  const byDisplay = new Map(list.map((item) => [item.spec.displayName.trim().toLowerCase(), item.spec.displayName]))
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const value of stored) {
+    const trimmed = value.trim()
+    if (!trimmed) continue
+    const display = byName.get(trimmed) ?? byDisplay.get(trimmed.toLowerCase()) ?? trimmed
+    const key = display.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(display)
+  }
+  return result
+}
+const currentCategoryDisplayNames = computed(() => resolveTaxonomyDisplayNames(categories.value, draft.value?.categories))
+const currentTagDisplayNames = computed(() => resolveTaxonomyDisplayNames(tags.value, draft.value?.tags))
+
+/** 把 AI 面板的选择（显示名）解析为 Halo metadata.name 列表；不存在则新建。整体替换，取消勾选即为移除。 */
+async function resolveTaxonomyNames(
+  kind: 'category' | 'tag',
+  displayNames: string[],
+  existingMap: Map<string, HaloTaxonomy>,
+  listRef: { value: HaloTaxonomy[] },
+): Promise<{ names: string[]; created: string[] }> {
+  const names: string[] = []
+  const created: string[] = []
+  const seen = new Set<string>()
+  for (const name of displayNames) {
+    const trimmed = name.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    let target = existingMap.get(key)
+    if (!target) {
+      target = await createTaxonomy(kind, trimmed, settings.config)
+      listRef.value = [...listRef.value, target]
+      existingMap.set(key, target)
+      created.push(`${kind === 'category' ? '分类' : '标签'}「${trimmed}」`)
+    }
+    names.push(target.metadata.name)
+  }
+  return { names, created }
+}
+
 async function applyAiTaxonomies(payload: { categories: string[]; tags: string[] }): Promise<void> {
   if (!draft.value) return
   try {
     await loadTaxonomies()
     const existingCategories = new Map(categories.value.map((item) => [item.spec.displayName.trim().toLowerCase(), item]))
     const existingTags = new Map(tags.value.map((item) => [item.spec.displayName.trim().toLowerCase(), item]))
-    const created: string[] = []
-    const nextCategories = new Set(draft.value.categories ?? [])
-    const nextTags = new Set(draft.value.tags ?? [])
-
-    for (const name of payload.categories) {
-      const trimmed = name.trim()
-      if (!trimmed) continue
-      const key = trimmed.toLowerCase()
-      let target = existingCategories.get(key)
-      if (!target) {
-        target = await createTaxonomy('category', trimmed, settings.config)
-        categories.value = [...categories.value, target]
-        existingCategories.set(key, target)
-        created.push(`分类「${trimmed}」`)
-      }
-      nextCategories.add(target.spec.displayName)
-    }
-    for (const name of payload.tags) {
-      const trimmed = name.trim()
-      if (!trimmed) continue
-      const key = trimmed.toLowerCase()
-      let target = existingTags.get(key)
-      if (!target) {
-        target = await createTaxonomy('tag', trimmed, settings.config)
-        tags.value = [...tags.value, target]
-        existingTags.set(key, target)
-        created.push(`标签「${trimmed}」`)
-      }
-      nextTags.add(target.spec.displayName)
-    }
-
-    draft.value.categories = [...nextCategories]
-    draft.value.tags = [...nextTags]
+    const [categoryResult, tagResult] = await Promise.all([
+      resolveTaxonomyNames('category', payload.categories, existingCategories, categories),
+      resolveTaxonomyNames('tag', payload.tags, existingTags, tags),
+    ])
+    // 整体替换：未勾选的既有分类/标签会被移除，勾选的会被保留或新建。
+    draft.value.categories = categoryResult.names
+    draft.value.tags = tagResult.names
     onDirty()
+    const created = [...categoryResult.created, ...tagResult.created]
     showSuccessToast(created.length ? `已应用，并新建 ${created.length} 项：${created.join('、')}` : '已应用分类与标签')
   } catch (error) {
     showFailToast(error instanceof Error ? error.message : '分类标签应用失败')
@@ -1323,6 +1379,11 @@ onMounted(() => {
   window.addEventListener('beforeunload', flushSave)
   window.addEventListener('keydown', onGlobalKeydown)
   document.addEventListener('visibilitychange', onVisibilityChange)
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport)
+    window.visualViewport.addEventListener('scroll', syncViewport)
+    syncViewport()
+  }
 })
 
 function onVisibilityChange(): void {
@@ -1334,11 +1395,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', flushSave)
   window.removeEventListener('keydown', onGlobalKeydown)
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  if (window.visualViewport) {
+    window.visualViewport.removeEventListener('resize', syncViewport)
+    window.visualViewport.removeEventListener('scroll', syncViewport)
+  }
 })
 </script>
 
 <style scoped>
-.header-icon { @apply flex h-11 w-11 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40; }
+.header-icon { @apply flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 md:h-11 md:w-11; }
 .dialog-input { @apply h-11 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm outline-none focus:border-zinc-500 focus:bg-white; }
 .writer-attachment-popup { width: min(100%, 960px); height: 100%; }
 .slash-menu { max-height: 320px; overflow-y: auto; }
