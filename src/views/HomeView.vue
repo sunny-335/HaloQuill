@@ -38,7 +38,7 @@
           </div>
         </section>
 
-        <section v-if="stats" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <section v-if="stats !== null || publishedCount > 0 || words > 0" class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
           <div v-for="card in statCards" :key="card.label" class="stat-card">
             <span class="stat-icon"><component :is="card.icon" :size="16" stroke-width="1.8" /></span>
             <span class="mt-2 block text-xl font-semibold tracking-tight text-zinc-900 md:text-2xl">{{ formatStat(card.value) }}</span>
@@ -90,7 +90,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ChevronRight, Eye, FileText, Files, Images, MessageSquare, PenLine, Plus, Settings, Type, Zap } from 'lucide-vue-next'
 import { excerpt, formatDate } from '../lib/utils'
-import { cachedTotalWords, fetchDashboardStats, refreshTotalWords, type DashboardStats } from '../lib/stats'
+import { cachedPublishedStats, fetchDashboardStats, refreshTotalWords, type DashboardStats } from '../lib/stats'
 import { useDraftStore } from '../stores/drafts'
 import { useMomentsStore } from '../stores/moments'
 import { useSettingsStore } from '../stores/settings'
@@ -103,9 +103,10 @@ const moments = useMomentsStore()
 const online = useOnline()
 const stats = ref<DashboardStats | null>(null)
 const words = ref(0)
+const publishedCount = ref(0)
 
 const statCards = computed(() => [
-  { label: '文章数', value: stats.value?.posts ?? 0, icon: FileText },
+  { label: '文章数', value: publishedCount.value, icon: FileText },
   { label: '评论数', value: stats.value?.comments ?? 0, icon: MessageSquare },
   { label: '总字数', value: words.value, icon: Type },
   { label: '浏览量', value: stats.value?.visits ?? 0, icon: Eye },
@@ -117,15 +118,17 @@ function formatStat(value: number): string {
 
 async function loadStats(): Promise<void> {
   if (!settings.isConfigured) return
+  // 仪表盘统计：评论数、浏览量来自 Halo 聚合计数器；stats.posts 含草稿，文章数另算。
   try {
     stats.value = await fetchDashboardStats(settings.config)
   } catch {
-    // 统计接口不可用时静默隐藏该区块，不影响首页其它内容。
+    // 统计接口不可用时不影响文章数/字数展示。
   }
-  // 总字数基于本地缓存增量计算（只重抓版本变化的文章），完成后自动更新。
+  // 已发布文章数与总字数（仅统计已发布文章），基于本地缓存增量计算，完成后自动更新。
   void refreshTotalWords(settings.config)
-    .then((total) => {
-      words.value = total
+    .then((result) => {
+      words.value = result.words
+      publishedCount.value = result.publishedCount
     })
     .catch(() => undefined)
 }
@@ -175,7 +178,9 @@ async function openDraft(id: string): Promise<void> {
 
 onMounted(() => {
   void store.initialize()
-  words.value = cachedTotalWords(settings.config)
+  const cached = cachedPublishedStats(settings.config)
+  words.value = cached.words
+  publishedCount.value = cached.publishedCount
   void loadStats()
 })
 </script>

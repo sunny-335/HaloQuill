@@ -1,6 +1,6 @@
-import { fetchPostContent, fetchRemotePosts, haloRequest, postVersion } from './halo'
+import { fetchPostContent, fetchRemotePosts, haloRequest, postVersion, unwrapListedPost } from './halo'
 import { currentAccountOwner } from './utils'
-import type { HaloSettings } from '../types'
+import type { HaloSettings, ListedPost } from '../types'
 
 /** Halo 控制台仪表盘统计（/apis/api.console.halo.run/v1alpha1/stats）。 */
 export interface DashboardStats {
@@ -15,10 +15,19 @@ export interface DashboardStats {
 const WORDS_CACHE_PREFIX = 'halo-quill-post-words'
 
 interface WordsCache {
-  /** postName -> { version, words } */
+  /** postName -> { version, words }，仅保留已发布文章的条目。 */
   entries: Record<string, { version: string; words: number }>
+  /** 已发布文章的总字数。 */
   total: number
+  /** 已发布文章数量。 */
+  publishedCount: number
   computedAt: number
+}
+
+/** 已发布文章的统计结果。 */
+export interface PublishedStats {
+  words: number
+  publishedCount: number
 }
 
 function ownerKey(settings: HaloSettings): string {
@@ -30,16 +39,22 @@ function cacheKey(settings: HaloSettings): string {
 }
 
 function readWordsCache(settings: HaloSettings): WordsCache {
+  const fallback: WordsCache = { entries: {}, total: 0, publishedCount: 0, computedAt: 0 }
   try {
     const raw = localStorage.getItem(cacheKey(settings))
-    if (!raw) return { entries: {}, total: 0, computedAt: 0 }
-    const parsed = JSON.parse(raw) as WordsCache
-    if (!parsed || typeof parsed !== 'object' || !parsed.entries) {
-      return { entries: {}, total: 0, computedAt: 0 }
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<WordsCache>
+    if (!parsed || typeof parsed !== 'object' || !parsed.entries) return fallback
+    // 旧版本缓存（含草稿、无 publishedCount 字段）视为失效，强制重新统计以保证口径一致。
+    if (parsed.publishedCount === undefined) return fallback
+    return {
+      entries: parsed.entries,
+      total: parsed.total ?? 0,
+      publishedCount: parsed.publishedCount,
+      computedAt: parsed.computedAt ?? 0,
     }
-    return parsed
   } catch {
-    return { entries: {}, total: 0, computedAt: 0 }
+    return fallback
   }
 }
 
@@ -87,37 +102,48 @@ export async function fetchDashboardStats(settings: HaloSettings): Promise<Dashb
   }
 }
 
+function postNameOf(listed: ListedPost): string {
+  try {
+    return unwrapListedPost(listed).metadata?.name ?? ''
+  } catch {
+    return ''
+  }
+}
+
+/** 仅统计已发布且未删除的文章：Halo 控制台 stats.posts 含草稿，故自行按 spec.publish 过滤。 */
+function isPublishedPost(listed: ListedPost): boolean {
+  try {
+    const post = unwrapListedPost(listed)
+    return !post.spec?.deleted && Boolean(post.spec?.publish)
+  } catch {
+    return false
+  }
+}
+
 /**
- * 计算全部文章的总字数：基于本地缓存，只重新抓取版本发生变化的文章正文。
- * 首次运行会逐篇拉取正文（后台执行），之后增量更新，开销很小。
+ * 计算已发布文章的总字数与篇数：基于本地缓存，只重新抓取版本发生变化的文章正文。
+ * 首次运行会逐篇拉取已发布文章正文（后台执行），之后增量更新，开销很小。
  */
-export async function refreshTotalWords(settings: HaloSettings): Promise<number> {
+export async function refreshTotalWords(settings: HaloSettings): Promise<PublishedStats> {
   const cache = readWordsCache(settings)
-  const posts = await fetchRemotePosts(settings)
+  const allPosts = await fetchRemotePosts(settings)
+  const publishedPosts = allPosts.filter(isPublishedPost)
   const known = new Map(Object.entries(cache.entries))
   const tasks: Promise<void>[] = []
-  const queue = [...posts]
+  const queue = [...publishedPosts]
 
   const worker = async (): Promise<void> => {
     while (queue.length) {
       const listed = queue.shift()
       if (!listed) break
-      let postName = ''
-      let version = ''
-      try {
-        const unwrapped = listed.post ?? (listed as { metadata?: { name?: string } })
-        postName = unwrapped.metadata?.name ?? ''
-        version = postVersion(listed)
-      } catch {
-        continue
-      }
+      const postName = postNameOf(listed)
       if (!postName) continue
+      const version = postVersion(listed)
       const cached = known.get(postName)
       if (cached && cached.version === version) continue
       try {
         const html = await fetchPostContent(postName, settings)
-        const words = countWords(html)
-        cache.entries[postName] = { version, words }
+        cache.entries[postName] = { version, words: countWords(html) }
       } catch {
         // 单篇抓取失败保留旧值或跳过。
       }
@@ -130,27 +156,25 @@ export async function refreshTotalWords(settings: HaloSettings): Promise<number>
   }
   await Promise.all(tasks)
 
-  // 清理已删除的文章缓存。
+  // 清理缓存：只保留仍然存在且已发布的文章（草稿/已删除的不计入统计）。
   const liveNames = new Set<string>()
-  for (const listed of posts) {
-    try {
-      const unwrapped = listed.post ?? (listed as { metadata?: { name?: string } })
-      if (unwrapped.metadata?.name) liveNames.add(unwrapped.metadata.name)
-    } catch {
-      // 忽略。
-    }
+  for (const listed of publishedPosts) {
+    const name = postNameOf(listed)
+    if (name) liveNames.add(name)
   }
   for (const name of Object.keys(cache.entries)) {
     if (!liveNames.has(name)) delete cache.entries[name]
   }
 
   cache.total = Object.values(cache.entries).reduce((sum, entry) => sum + (entry.words || 0), 0)
+  cache.publishedCount = publishedPosts.length
   cache.computedAt = Date.now()
   writeWordsCache(settings, cache)
-  return cache.total
+  return { words: cache.total, publishedCount: cache.publishedCount }
 }
 
-/** 读取已缓存的总字数（无需网络），没有缓存时返回 0。 */
-export function cachedTotalWords(settings: HaloSettings): number {
-  return readWordsCache(settings).total
+/** 读取已缓存的已发布文章统计（无需网络），没有缓存时返回 0。 */
+export function cachedPublishedStats(settings: HaloSettings): PublishedStats {
+  const cache = readWordsCache(settings)
+  return { words: cache.total, publishedCount: cache.publishedCount }
 }

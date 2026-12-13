@@ -150,6 +150,8 @@ export const useFeedStore = defineStore('linkFeed', () => {
   const loadingMore = ref(false)
   const error = ref('')
   const loaded = ref(false)
+  /** 是否已用本地缓存完成过首次回填；切换标签/来源后不再回填，避免覆盖用户刚选中的状态。 */
+  const hydrated = ref(false)
   const tab = ref<FeedTab>('all')
   const linkFilter = ref('')
   const summary = ref<LinkFeedItemSummary>({ hiddenCount: 0, favoriteCount: 0, readLaterCount: 0 })
@@ -158,6 +160,8 @@ export const useFeedStore = defineStore('linkFeed', () => {
 
   let nextBeforePublishedAt: string | null = null
   let nextBeforeId: string | null = null
+  /** 加载世代：每次 load/loadMore 自增，用于丢弃过期请求的回写，防止竞态覆盖。 */
+  let loadSeq = 0
 
   async function detect(force = false): Promise<void> {
     if (checking.value) return
@@ -184,6 +188,8 @@ export const useFeedStore = defineStore('linkFeed', () => {
     checked.value = false
     items.value = []
     loaded.value = false
+    hydrated.value = false
+    loadSeq = 0
     clearDataCache()
   }
 
@@ -196,24 +202,37 @@ export const useFeedStore = defineStore('linkFeed', () => {
     return query
   }
 
+  function resetPagination(): void {
+    hasNext.value = false
+    nextBeforePublishedAt = null
+    nextBeforeId = null
+  }
+
   function persist(): void {
     writeDataCache(items.value, summary.value, unread.value, links.value, tab.value, linkFilter.value)
   }
 
-  /** 先用本地缓存渲染，再异步从 Halo 拉取最新数据。 */
+  /** 先用本地缓存渲染（仅首次进入），再异步从 Halo 拉取最新数据。 */
   async function load(): Promise<void> {
-    const cached = readDataCache()
-    if (cached && !items.value.length) {
-      items.value = cached.items
-      summary.value = cached.summary
-      unread.value = cached.unread
-      links.value = cached.links
-      if (cached.tab) tab.value = cached.tab
-      if (cached.linkFilter) linkFilter.value = cached.linkFilter
-      loaded.value = true
+    // 仅首次进入时回填本地缓存（恢复上次的标签/来源筛选）；切换标签、来源或刷新时不再回填，
+    // 否则缓存中的 tab/linkFilter 会覆盖用户刚选中的值，导致无法切换。
+    if (!hydrated.value) {
+      hydrated.value = true
+      const cached = readDataCache()
+      if (cached) {
+        items.value = cached.items
+        summary.value = cached.summary
+        unread.value = cached.unread
+        links.value = cached.links
+        if (cached.tab) tab.value = cached.tab
+        if (cached.linkFilter) linkFilter.value = cached.linkFilter
+        loaded.value = true
+      }
     }
+    const seq = ++loadSeq
     loading.value = true
     error.value = ''
+    hasNext.value = false
     const settings = useSettingsStore().config
     try {
       const [page, sum, unreadSum, linkList] = await Promise.all([
@@ -222,6 +241,8 @@ export const useFeedStore = defineStore('linkFeed', () => {
         fetchUnreadSummary(settings).catch(() => null),
         fetchFeedLinks(settings).catch(() => []),
       ])
+      // 期间用户切换了标签/来源或做了写操作，丢弃本次过期结果，避免覆盖新状态。
+      if (seq !== loadSeq) return
       items.value = page.items
       hasNext.value = page.hasNext
       nextBeforePublishedAt = page.nextBeforePublishedAt
@@ -232,14 +253,16 @@ export const useFeedStore = defineStore('linkFeed', () => {
       loaded.value = true
       persist()
     } catch (err) {
+      if (seq !== loadSeq) return
       error.value = err instanceof Error ? err.message : '订阅加载失败'
     } finally {
-      loading.value = false
+      if (seq === loadSeq) loading.value = false
     }
   }
 
   async function loadMore(): Promise<void> {
     if (!hasNext.value || loadingMore.value) return
+    const seq = loadSeq
     loadingMore.value = true
     try {
       const settings = useSettingsStore().config
@@ -249,15 +272,17 @@ export const useFeedStore = defineStore('linkFeed', () => {
         beforeId: nextBeforeId ?? undefined,
       }
       const page = await fetchFeedItems(settings, query)
+      if (seq !== loadSeq) return
       items.value = mergeItems(items.value, page.items)
       hasNext.value = page.hasNext
       nextBeforePublishedAt = page.nextBeforePublishedAt
       nextBeforeId = page.nextBeforeId
       persist()
     } catch (err) {
+      if (seq !== loadSeq) return
       error.value = err instanceof Error ? err.message : '加载更多失败'
     } finally {
-      loadingMore.value = false
+      if (seq === loadSeq) loadingMore.value = false
     }
   }
 
@@ -270,6 +295,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
     if (tab.value === next) return
     tab.value = next
     items.value = []
+    resetPagination()
     loaded.value = false
     void load()
   }
@@ -278,6 +304,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
     if (linkFilter.value === name) return
     linkFilter.value = name
     items.value = []
+    resetPagination()
     loaded.value = false
     void load()
   }
@@ -290,6 +317,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
   async function toggleRead(id: string): Promise<void> {
     const item = items.value.find((entry) => entry.id === id)
     if (!item) return
+    loadSeq += 1
     const next = !item.read
     updateLocal(id, { read: next })
     if (next) {
@@ -315,6 +343,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
   async function toggleFavorite(id: string): Promise<void> {
     const item = items.value.find((entry) => entry.id === id)
     if (!item) return
+    loadSeq += 1
     const next = !item.favorite
     updateLocal(id, { favorite: next })
     summary.value.favoriteCount = Math.max(0, summary.value.favoriteCount + (next ? 1 : -1))
@@ -329,6 +358,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
   async function toggleReadLater(id: string): Promise<void> {
     const item = items.value.find((entry) => entry.id === id)
     if (!item) return
+    loadSeq += 1
     const next = !item.readLater
     updateLocal(id, { readLater: next })
     summary.value.readLaterCount = Math.max(0, summary.value.readLaterCount + (next ? 1 : -1))
@@ -341,13 +371,26 @@ export const useFeedStore = defineStore('linkFeed', () => {
   }
 
   async function markAllRead(): Promise<number> {
-    const result = await markFeedItemsRead(useSettingsStore().config, linkFilter.value || undefined)
+    const settings = useSettingsStore().config
+    const result = await markFeedItemsRead(settings, linkFilter.value || undefined)
+    // 作废进行中的加载，避免其用旧的未读计数覆盖本次结果。
+    loadSeq += 1
     for (const item of items.value) {
       if (!item.read) item.read = true
     }
+    // 乐观清零，随后用服务端摘要校准，保证徽标（含分来源计数）准确。
     unread.value.totalUnreadCount = 0
     unread.value.unreadCountsByLinkName = {}
+    const unreadSum = await fetchUnreadSummary(settings).catch(() => null)
+    if (unreadSum) unread.value = unreadSum
     persist()
+    // 当前在「未读」标签时，列表应刷新为最新（已全部已读，通常为空）。
+    if (tab.value === 'unread') {
+      items.value = []
+      resetPagination()
+      loaded.value = false
+      void load()
+    }
     return result.updatedCount
   }
 
