@@ -13,6 +13,7 @@ const DraftsView = () => import('../views/DraftsView.vue')
 const TaxonomyView = () => import('../views/TaxonomyView.vue')
 const MomentsView = () => import('../views/MomentsView.vue')
 const SubscriptionsView = () => import('../views/SubscriptionsView.vue')
+const LinksView = () => import('../views/LinksView.vue')
 const CommentsView = () => import('../views/CommentsView.vue')
 const SettingsView = () => import('../views/SettingsView.vue')
 
@@ -68,6 +69,12 @@ const router = createRouter({
       meta: { title: '订阅' },
     },
     {
+      path: '/links',
+      name: 'links',
+      component: LinksView,
+      meta: { title: '友情链接' },
+    },
+    {
       path: '/comments',
       name: 'comments',
       component: CommentsView,
@@ -84,7 +91,7 @@ const router = createRouter({
   ],
 })
 
-const PREFETCH_QUEUE = [DraftsView, MomentsView, SubscriptionsView, CommentsView, AttachmentsView, TaxonomyView, SettingsView, EditorView]
+const PREFETCH_QUEUE = [DraftsView, MomentsView, SubscriptionsView, LinksView, CommentsView, AttachmentsView, TaxonomyView, SettingsView, EditorView]
 let prefetching = false
 
 /** 登录后按空闲时间逐个预取页面 chunk，只在第一次导航后执行一次。 */

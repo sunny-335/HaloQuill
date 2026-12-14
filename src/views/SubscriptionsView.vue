@@ -4,7 +4,7 @@
       <div class="min-w-0">
         <h1 class="truncate text-base font-semibold">订阅</h1>
         <p class="mt-0.5 truncate text-[11px] text-zinc-400">
-          来自链接管理插件的 RSS 订阅{{ feedStore.supported && feedStore.unread.totalUnreadCount ? ` · ${feedStore.unread.totalUnreadCount} 条未读` : '' }}
+          来自链接管理插件的 RSS 订阅{{ feedStore.supported && unreadCount ? ` · ${unreadCount} 条未读` : '' }}
         </p>
       </div>
       <div class="flex items-center gap-1.5">
@@ -12,10 +12,10 @@
           v-if="feedStore.supported"
           type="button"
           class="flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-40"
-          :disabled="feedStore.loading || !feedStore.unread.totalUnreadCount"
+          :disabled="feedStore.loading || !unreadCount"
           @click="onMarkAllRead"
         >
-          <CheckCheck :size="15" /> 全部已读
+          <CheckCheck :size="15" /> {{ feedStore.linkFilter ? '来源已读' : '全部已读' }}
         </button>
         <button type="button" class="icon-button" aria-label="刷新" @click="onReload">
           <RefreshCw :size="17" :class="{ 'animate-spin': feedStore.loading }" />
@@ -52,7 +52,7 @@
               >
                 <option value="">全部来源</option>
                 <option v-for="link in feedStore.links" :key="link.metadata.name" :value="link.metadata.name">
-                  {{ link.spec?.displayName || link.metadata.name }}
+                  {{ link.spec?.displayName || link.metadata.name }}{{ unreadOf(link.metadata.name) ? `（${unreadOf(link.metadata.name)}）` : '' }}
                 </option>
               </select>
               <ChevronDown :size="14" class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400" />
@@ -168,8 +168,21 @@ const tabs: { key: FeedTab; label: string }[] = [
   { key: 'readLater', label: '稍后读' },
 ]
 
+/** 当前来源的未读数：选中某个订阅源时只统计该来源，避免徽标显示所有人的未读。 */
+const unreadCount = computed(() => (
+  feedStore.linkFilter
+    ? unreadOf(feedStore.linkFilter)
+    : feedStore.unread.totalUnreadCount
+))
+
+function unreadOf(name: string): number {
+  return feedStore.unread.unreadCountsByLinkName?.[name] ?? 0
+}
+
 function countOf(key: FeedTab): number {
-  if (key === 'unread') return feedStore.unread.totalUnreadCount
+  if (key === 'unread') return unreadCount.value
+  // 收藏 / 稍后读只有全局统计，按来源筛选时不显示，避免展示与列表不一致的数字。
+  if (feedStore.linkFilter) return 0
   if (key === 'favorite') return feedStore.summary.favoriteCount
   if (key === 'readLater') return feedStore.summary.readLaterCount
   return 0
@@ -217,7 +230,7 @@ function onOpenOriginal(item: LinkFeedItem): void {
 async function onMarkAllRead(): Promise<void> {
   try {
     await feedStore.markAllRead()
-    showSuccessToast('已全部标为已读')
+    showSuccessToast(feedStore.linkFilter ? '该来源已全部标为已读' : '已全部标为已读')
   } catch (error) {
     showFailToast(error instanceof Error ? error.message : '操作失败')
   }

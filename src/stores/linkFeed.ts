@@ -73,9 +73,18 @@ function readDataCache(): CachedData | null {
   try {
     const raw = localStorage.getItem(dataCacheKey())
     if (!raw) return null
-    const parsed = JSON.parse(raw) as CachedData
+    const parsed = JSON.parse(raw) as Partial<CachedData>
     if (!parsed || !Array.isArray(parsed.items)) return null
-    return parsed
+    // 兼容旧版本缓存：缺少统计字段时补默认值，避免页面读取 undefined 崩溃。
+    return {
+      items: parsed.items,
+      summary: parsed.summary ?? { hiddenCount: 0, favoriteCount: 0, readLaterCount: 0 },
+      unread: parsed.unread ?? { totalUnreadCount: 0, unreadCountsByLinkName: {} },
+      links: Array.isArray(parsed.links) ? parsed.links : [],
+      tab: parsed.tab ?? 'all',
+      linkFilter: parsed.linkFilter ?? '',
+      savedAt: parsed.savedAt ?? 0,
+    }
   } catch {
     return null
   }
@@ -131,6 +140,14 @@ function mergeItems(current: LinkFeedItem[], incoming: LinkFeedItem[]): LinkFeed
     if (merged) result.push(merged)
   }
   return result
+}
+
+function normalizeUnread(summary: Partial<LinkFeedUnreadSummary> | null): LinkFeedUnreadSummary | null {
+  if (!summary) return null
+  return {
+    totalUnreadCount: summary.totalUnreadCount ?? 0,
+    unreadCountsByLinkName: summary.unreadCountsByLinkName ?? {},
+  }
 }
 
 /**
@@ -248,7 +265,8 @@ export const useFeedStore = defineStore('linkFeed', () => {
       nextBeforePublishedAt = page.nextBeforePublishedAt
       nextBeforeId = page.nextBeforeId
       if (sum) summary.value = sum
-      if (unreadSum) unread.value = unreadSum
+      const normalizedUnread = normalizeUnread(unreadSum)
+      if (normalizedUnread) unread.value = normalizedUnread
       links.value = linkList
       loaded.value = true
       persist()
@@ -314,30 +332,31 @@ export const useFeedStore = defineStore('linkFeed', () => {
     if (item) Object.assign(item, patch)
   }
 
+  /** 同步调整总数与分来源未读数；delta 为正表示新增未读，为负表示已读。 */
+  function adjustUnread(linkName: string | undefined, delta: number): void {
+    unread.value.totalUnreadCount = Math.max(0, unread.value.totalUnreadCount + delta)
+    if (!linkName) return
+    if (!unread.value.unreadCountsByLinkName) unread.value.unreadCountsByLinkName = {}
+    const current = unread.value.unreadCountsByLinkName[linkName]
+    if (delta < 0 && current === undefined) return
+    unread.value.unreadCountsByLinkName[linkName] = Math.max(0, (current ?? 0) + delta)
+  }
+
   async function toggleRead(id: string): Promise<void> {
     const item = items.value.find((entry) => entry.id === id)
     if (!item) return
     loadSeq += 1
     const next = !item.read
     updateLocal(id, { read: next })
-    if (next) {
-      unread.value.totalUnreadCount = Math.max(0, unread.value.totalUnreadCount - 1)
-      if (item.linkName && unread.value.unreadCountsByLinkName[item.linkName] !== undefined) {
-        unread.value.unreadCountsByLinkName[item.linkName] = Math.max(
-          0,
-          unread.value.unreadCountsByLinkName[item.linkName] - 1,
-        )
-      }
-    } else {
-      unread.value.totalUnreadCount += 1
-      if (item.linkName) {
-        unread.value.unreadCountsByLinkName[item.linkName] =
-          (unread.value.unreadCountsByLinkName[item.linkName] ?? 0) + 1
-      }
-    }
+    adjustUnread(item.linkName, next ? -1 : 1)
     persist()
     const ok = await setItemRead(useSettingsStore().config, id, next).catch(() => false)
-    if (!ok) updateLocal(id, { read: !next })
+    if (!ok) {
+      updateLocal(id, { read: !next })
+      // 服务端失败时回滚未读计数，避免徽标与真实数据长期不一致。
+      adjustUnread(item.linkName, next ? 1 : -1)
+      persist()
+    }
   }
 
   async function toggleFavorite(id: string): Promise<void> {
@@ -352,6 +371,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
     if (!ok) {
       updateLocal(id, { favorite: !next })
       summary.value.favoriteCount = Math.max(0, summary.value.favoriteCount + (next ? -1 : 1))
+      persist()
     }
   }
 
@@ -367,6 +387,7 @@ export const useFeedStore = defineStore('linkFeed', () => {
     if (!ok) {
       updateLocal(id, { readLater: !next })
       summary.value.readLaterCount = Math.max(0, summary.value.readLaterCount + (next ? -1 : 1))
+      persist()
     }
   }
 
@@ -378,11 +399,20 @@ export const useFeedStore = defineStore('linkFeed', () => {
     for (const item of items.value) {
       if (!item.read) item.read = true
     }
-    // 乐观清零，随后用服务端摘要校准，保证徽标（含分来源计数）准确。
-    unread.value.totalUnreadCount = 0
-    unread.value.unreadCountsByLinkName = {}
+    // 乐观清零当前来源（未选择来源时清零全部），随后用服务端摘要校准，保证徽标准确。
+    const scope = linkFilter.value
+    if (scope) {
+      if (!unread.value.unreadCountsByLinkName) unread.value.unreadCountsByLinkName = {}
+      const cleared = unread.value.unreadCountsByLinkName[scope] ?? 0
+      unread.value.unreadCountsByLinkName[scope] = 0
+      unread.value.totalUnreadCount = Math.max(0, unread.value.totalUnreadCount - cleared)
+    } else {
+      unread.value.totalUnreadCount = 0
+      unread.value.unreadCountsByLinkName = {}
+    }
     const unreadSum = await fetchUnreadSummary(settings).catch(() => null)
-    if (unreadSum) unread.value = unreadSum
+    const normalized = normalizeUnread(unreadSum)
+    if (normalized) unread.value = normalized
     persist()
     // 当前在「未读」标签时，列表应刷新为最新（已全部已读，通常为空）。
     if (tab.value === 'unread') {

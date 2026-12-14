@@ -28,6 +28,7 @@
             <EditorContent :editor="editor" class="min-h-[30vh]" />
             <BlockHandle v-if="editor" :editor="editor" />
             <TableInsertControls v-if="editor" :editor="editor" />
+            <EditorContextMenu v-if="editor" :editor="editor" @link="openLinkDialog" />
           </div>
           <div v-if="toolbarState.formatPainter" class="mt-6 flex items-center justify-end border-t border-zinc-100 pt-3 text-[11px] text-zinc-400">
             <span class="rounded-full bg-zinc-900 px-3 py-1 text-[10px] text-white">格式刷已启用，请选择目标文字</span>
@@ -163,10 +164,12 @@ import type { ParagraphIssue } from '../lib/ai'
 import SyncStatus from '../components/SyncStatus.vue'
 import BlockHandle from '../components/BlockHandle.vue'
 import TableInsertControls from '../components/TableInsertControls.vue'
+import EditorContextMenu from '../components/EditorContextMenu.vue'
 import EditorOutline, { type OutlineItem } from '../components/EditorOutline.vue'
 import SearchReplacePanel from '../components/SearchReplacePanel.vue'
 import { SearchReplace } from '../editor/searchReplace'
 import { PasteImageUpload } from '../editor/pasteImageUpload'
+import { extendCellSelectionTo } from '../editor/tableSelection'
 import { ImageBlock } from '../editor/ImageBlock'
 import { CodeBlock } from '../editor/codeBlock'
 import { AudioBlock, EmbedBlock, GalleryBlock, VideoBlock, measureAspectRatio } from '../editor/MediaBlocks'
@@ -485,6 +488,17 @@ const editor = useEditor({
       event.preventDefault()
       window.open(href, '_blank', 'noopener,noreferrer')
       return true
+    },
+    // Shift + 点击表格单元格：从锚点单元格扩展区域选择，方便批量合并/复制。
+    handleDOMEvents: {
+      mousedown: (view, event) => {
+        if (event.button !== 0 || !event.shiftKey) return false
+        if (!(event.target as HTMLElement | null)?.closest('td, th')) return false
+        const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        if (!coords || !extendCellSelectionTo(view, coords.pos)) return false
+        event.preventDefault()
+        return true
+      },
     },
   },
   onCreate: ({ editor: instance }) => {

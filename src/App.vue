@@ -115,12 +115,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
-import { ChevronUp, Files, House, Images, LayoutGrid, MessageSquare, PenLine, Plus, Rss, Settings, Zap } from 'lucide-vue-next'
+import { ChevronUp, Files, House, Images, LayoutGrid, Link2, MessageSquare, PenLine, Plus, Rss, Settings, Zap } from 'lucide-vue-next'
 import PatDialog from './components/PatDialog.vue'
 import UpdatePrompt from './components/UpdatePrompt.vue'
 import { useAuthStore } from './stores/auth'
 import { useDraftStore } from './stores/drafts'
 import { useFeedStore } from './stores/linkFeed'
+import { useLinksStore } from './stores/links'
 import { useMomentsStore } from './stores/moments'
 import { useSettingsStore } from './stores/settings'
 import { dialogConfirmColor } from './stores/theme'
@@ -164,6 +165,7 @@ const draftsStore = useDraftStore()
 const auth = useAuthStore()
 const momentsStore = useMomentsStore()
 const feedStore = useFeedStore()
+const linksStore = useLinksStore()
 const settings = useSettingsStore()
 let offPushMessage: (() => void) | null = null
 let offPushError: (() => void) | null = null
@@ -178,6 +180,7 @@ const navigation = computed<NavItem[]>(() => {
   const insert: NavItem[] = []
   if (momentsStore.supported) insert.push({ name: 'moments', label: '瞬间', icon: Zap })
   if (feedStore.supported) insert.push({ name: 'subscriptions', label: '订阅', icon: Rss })
+  if (linksStore.supported) insert.push({ name: 'links', label: '友情链接', icon: Link2 })
   if (insert.length) items.splice(2, 0, ...insert)
   return items
 })
@@ -207,11 +210,16 @@ const mobileNavigation = computed<MobileNavEntry[]>(() => {
 })
 
 /** 「更多」二级菜单中的入口。 */
-const moreItems: NavItem[] = [
-  { name: 'comments', label: '评论', icon: MessageSquare },
-  { name: 'attachments', label: '附件库', icon: Images },
-  { name: 'settings', label: '设置', icon: Settings },
-]
+const moreItems = computed<NavItem[]>(() => {
+  const items: NavItem[] = []
+  if (linksStore.supported) items.push({ name: 'links', label: '友情链接', icon: Link2 })
+  items.push(
+    { name: 'comments', label: '评论', icon: MessageSquare },
+    { name: 'attachments', label: '附件库', icon: Images },
+    { name: 'settings', label: '设置', icon: Settings },
+  )
+  return items
+})
 
 const moreOpen = ref(false)
 watch(
@@ -237,6 +245,7 @@ async function retryPendingSync() {
   // 网络恢复后重新检测可选插件，避免启动时离线导致菜单一直缺失。
   void momentsStore.detect(true)
   void feedStore.detect(true)
+  void linksStore.detect(true)
 }
 
 /**
@@ -287,6 +296,7 @@ watch(
     await draftsStore.ensureFirstRunDraft()
     void momentsStore.detect()
     void feedStore.detect()
+    void linksStore.detect()
     window.addEventListener('online', retryPendingSync)
     window.addEventListener('focus', refreshFromRemote)
     document.addEventListener('visibilitychange', onVisibilityChange)

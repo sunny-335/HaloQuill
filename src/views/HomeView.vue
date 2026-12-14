@@ -88,10 +88,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ChevronRight, Eye, FileText, Files, Images, MessageSquare, PenLine, Plus, Settings, Type, Zap } from 'lucide-vue-next'
+import { ChevronRight, Eye, FileText, Files, Images, Link2, MessageSquare, PenLine, Plus, Settings, Type, Zap } from 'lucide-vue-next'
 import { excerpt, formatDate } from '../lib/utils'
 import { cachedPublishedStats, fetchDashboardStats, refreshTotalWords, type DashboardStats } from '../lib/stats'
 import { useDraftStore } from '../stores/drafts'
+import { useLinksStore } from '../stores/links'
 import { useMomentsStore } from '../stores/moments'
 import { useSettingsStore } from '../stores/settings'
 import { useOnline } from '../lib/online'
@@ -100,6 +101,7 @@ const router = useRouter()
 const store = useDraftStore()
 const settings = useSettingsStore()
 const moments = useMomentsStore()
+const links = useLinksStore()
 const online = useOnline()
 const stats = ref<DashboardStats | null>(null)
 const words = ref(0)
@@ -158,6 +160,7 @@ const shortcuts = computed(() => {
     { name: 'settings', label: '设置', hint: !online.value ? '离线模式' : settings.isConfigured ? 'Halo 已连接' : '待配置令牌', icon: Settings },
   ]
   if (moments.supported) items.splice(1, 0, { name: 'moments', label: '瞬间', hint: '记录此刻', icon: Zap })
+  if (links.supported) items.splice(2, 0, { name: 'links', label: '友情链接', hint: '友链与申请', icon: Link2 })
   return items
 })
 

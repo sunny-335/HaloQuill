@@ -14,6 +14,7 @@ declare module 'vue' {
     ColorPalette: typeof import('./components/ColorPalette.vue')['default']
     CommentListDialog: typeof import('./components/CommentListDialog.vue')['default']
     DraftHistory: typeof import('./components/DraftHistory.vue')['default']
+    EditorContextMenu: typeof import('./components/EditorContextMenu.vue')['default']
     EditorOutline: typeof import('./components/EditorOutline.vue')['default']
     EditorToolbar: typeof import('./components/EditorToolbar.vue')['default']
     PatDialog: typeof import('./components/PatDialog.vue')['default']

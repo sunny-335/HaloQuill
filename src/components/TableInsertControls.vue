@@ -1,20 +1,40 @@
 <template>
+  <!-- 固定在表格右侧中点与下方中点，不再跟随鼠标移动，避免和表格下方的段落抢点击 -->
   <div
     v-if="visible"
     ref="root"
     class="fixed z-30 hidden select-none md:block"
-    :style="{ left: `${left}px`, top: `${top}px` }"
+    :style="{ left: `${rowLeft}px`, top: `${rowTop}px` }"
     contenteditable="false"
     @mouseenter="hovering = true"
-    @mouseleave="hovering = false"
+    @mouseleave="onButtonLeave"
   >
     <button
       type="button"
       class="table-add"
-      :aria-label="mode === 'column' ? '在右侧添加一列' : '在下方添加一行'"
-      :title="mode === 'column' ? '添加一列' : '添加一行'"
+      aria-label="在表格末尾添加一行"
+      title="添加一行"
       @mousedown.prevent
-      @click="apply"
+      @click="apply('row')"
+    >
+      <Plus :size="14" stroke-width="2.2" />
+    </button>
+  </div>
+  <div
+    v-if="visible"
+    class="fixed z-30 hidden select-none md:block"
+    :style="{ left: `${colLeft}px`, top: `${colTop}px` }"
+    contenteditable="false"
+    @mouseenter="hovering = true"
+    @mouseleave="onButtonLeave"
+  >
+    <button
+      type="button"
+      class="table-add"
+      aria-label="在表格末尾添加一列"
+      title="添加一列"
+      @mousedown.prevent
+      @click="apply('column')"
     >
       <Plus :size="14" stroke-width="2.2" />
     </button>
@@ -24,6 +44,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Editor } from '@tiptap/core'
+import { TableMap } from '@tiptap/pm/tables'
 import { Plus } from 'lucide-vue-next'
 
 const props = defineProps<{ editor: Editor }>()
@@ -31,62 +52,89 @@ const props = defineProps<{ editor: Editor }>()
 const root = ref<HTMLElement | null>(null)
 const visible = ref(false)
 const hovering = ref(false)
-const mode = ref<'column' | 'row'>('column')
-const left = ref(0)
-const top = ref(0)
+const rowLeft = ref(0)
+const rowTop = ref(0)
+const colLeft = ref(0)
+const colTop = ref(0)
 
-/** 鼠标在表格外边框上时，用它内部的坐标定位到具体单元格。 */
-let anchor = { x: 0, y: 0 }
-let tables: HTMLElement[] = []
+let activeTable: HTMLElement | null = null
 let frame = 0
 let pending: MouseEvent | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
-const EDGE = 26
-
-function refreshTables(): void {
-  tables = Array.from(props.editor.view.dom.querySelectorAll('table')) as HTMLElement[]
-}
+/** 按钮直径（含边框）：让按钮正好压在表格边框上，而不是在表格下方多出一行。 */
+const BUTTON = 24
 
 function scheduleHide(): void {
   if (hideTimer) return
   hideTimer = setTimeout(() => {
     hideTimer = null
     if (!hovering.value) visible.value = false
-  }, 240)
+  }, 220)
 }
 
-function show(mode_: 'column' | 'row', nextLeft: number, nextTop: number): void {
-  mode.value = mode_
-  left.value = Math.round(nextLeft)
-  top.value = Math.round(nextTop)
+function clearHideTimer(): void {
+  if (hideTimer) {
+    clearTimeout(hideTimer)
+    hideTimer = null
+  }
+}
+
+function hideNow(): void {
+  clearHideTimer()
+  visible.value = false
+  activeTable = null
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max))
+}
+
+/** 把两个按钮固定在表格右边缘中点与下边缘中点（按钮一半压在边框上）。 */
+function place(table: HTMLElement): void {
+  const rect = table.getBoundingClientRect()
+  if (!rect.width || !rect.height) {
+    visible.value = false
+    return
+  }
+  const viewportWidth = window.innerWidth
+  const viewportHeight = window.visualViewport?.height ?? window.innerHeight
+  // 表格滚动出可视区域后不再显示，避免按钮停在空中。
+  if (rect.bottom < 0 || rect.top > viewportHeight || rect.right < 0 || rect.left > viewportWidth) {
+    visible.value = false
+    return
+  }
+  activeTable = table
+  clearHideTimer()
+  rowLeft.value = Math.round(clamp(rect.left + rect.width / 2 - BUTTON / 2, 8, viewportWidth - BUTTON - 8))
+  rowTop.value = Math.round(rect.bottom - BUTTON / 2)
+  colLeft.value = Math.round(clamp(rect.right - BUTTON / 2, 8, viewportWidth - BUTTON - 8))
+  colTop.value = Math.round(clamp(rect.top + rect.height / 2 - BUTTON / 2, 8, viewportHeight - BUTTON - 8))
   visible.value = true
 }
 
-/** 命中「表格右侧外边框」或「表格下方外边框」时显示 + 号。 */
+/** 鼠标在表格内（或正好压在按钮上）时显示按钮。 */
 function evaluate(event: MouseEvent): void {
+  if (root.value?.contains(event.target as Node)) return
   const target = event.target as HTMLElement | null
-  if (target && root.value?.contains(target)) return
-  for (const table of tables) {
-    const rect = table.getBoundingClientRect()
-    if (!rect.width || !rect.height) continue
-    const inRowBand = event.clientY >= rect.top && event.clientY <= rect.bottom
-    const inColumnBand = event.clientX >= rect.left && event.clientX <= rect.right
-    if (inRowBand && event.clientX > rect.right + 1 && event.clientX <= rect.right + EDGE) {
-      anchor = { x: rect.right - 8, y: Math.min(Math.max(event.clientY, rect.top + 8), rect.bottom - 8) }
-      show('column', rect.right + 6, Math.min(Math.max(event.clientY - 12, rect.top), rect.bottom - 24))
-      return
-    }
-    if (inColumnBand && event.clientY > rect.bottom + 1 && event.clientY <= rect.bottom + EDGE) {
-      anchor = { x: Math.min(Math.max(event.clientX, rect.left + 8), rect.right - 8), y: rect.bottom - 8 }
-      show('row', Math.min(Math.max(event.clientX - 12, rect.left), rect.right - 24), rect.bottom + 6)
-      return
-    }
+  const table = target?.closest('table') as HTMLElement | null
+  if (table) {
+    place(table)
+    return
   }
   scheduleHide()
 }
 
-/** mousemove 触发频繁，收敛到每帧只做一次矩形计算。 */
+function onButtonLeave(): void {
+  hovering.value = false
+  scheduleHide()
+}
+
 function onMouseMove(event: MouseEvent): void {
+  // 指针直接位于两个按钮上时保持显示。
+  if ((event.target as HTMLElement | null)?.closest('.table-add')) {
+    hovering.value = true
+    return
+  }
   pending = event
   if (frame) return
   frame = requestAnimationFrame(() => {
@@ -97,24 +145,40 @@ function onMouseMove(event: MouseEvent): void {
   })
 }
 
-function apply(): void {
-  const coords = props.editor.view.posAtCoords({ left: anchor.x, top: anchor.y })
-  visible.value = false
-  if (!coords) return
-  const chain = props.editor.chain().focus().setTextSelection(coords.pos)
-  if (mode.value === 'column') chain.addColumnAfter().run()
+/** 滚动 / 窗口尺寸变化时重新贴在表格边缘，按钮不会「停」在旧位置。 */
+function reposition(): void {
+  if (!visible.value) return
+  if (activeTable?.isConnected) place(activeTable)
+  else hideNow()
+}
+
+function apply(mode: 'row' | 'column'): void {
+  const table = activeTable
+  if (!table) return
+  const view = props.editor.view
+  hideNow()
+  let tablePos = -1
+  try {
+    tablePos = view.posAtDOM(table, 0)
+  } catch {
+    return
+  }
+  const node = view.state.doc.nodeAt(tablePos)
+  if (!node || node.type.name !== 'table') return
+  const map = TableMap.get(node)
+  // 直接把光标放到最后一行的第一个单元格 / 最后一列的首个单元格，再执行追加。
+  const row = mode === 'row' ? map.height - 1 : 0
+  const col = mode === 'row' ? 0 : map.width - 1
+  const cellPos = tablePos + 1 + map.positionAt(row, col, node)
+  const chain = props.editor.chain().focus().setTextSelection(cellPos + 2)
+  if (mode === 'column') chain.addColumnAfter().run()
   else chain.addRowAfter().run()
 }
 
-function hideNow(): void {
-  visible.value = false
-}
-
 onMounted(() => {
-  refreshTables()
   document.addEventListener('mousemove', onMouseMove)
-  document.addEventListener('scroll', hideNow, { capture: true, passive: true })
-  props.editor.on('update', refreshTables)
+  document.addEventListener('scroll', reposition, { capture: true, passive: true })
+  window.addEventListener('resize', reposition)
   props.editor.on('update', hideNow)
 })
 
@@ -122,14 +186,14 @@ onBeforeUnmount(() => {
   if (frame) cancelAnimationFrame(frame)
   if (hideTimer) clearTimeout(hideTimer)
   document.removeEventListener('mousemove', onMouseMove)
-  document.removeEventListener('scroll', hideNow, { capture: true })
-  props.editor.off('update', refreshTables)
+  document.removeEventListener('scroll', reposition, { capture: true })
+  window.removeEventListener('resize', reposition)
   props.editor.off('update', hideNow)
 })
 </script>
 
 <style scoped>
 .table-add {
-  @apply flex h-6 w-6 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-sm transition hover:border-zinc-400 hover:bg-zinc-900 hover:text-white;
+  @apply flex h-6 w-6 items-center justify-center rounded-full border border-zinc-300 bg-white text-zinc-500 shadow-sm transition hover:border-zinc-900 hover:bg-zinc-900 hover:text-white;
 }
 </style>
