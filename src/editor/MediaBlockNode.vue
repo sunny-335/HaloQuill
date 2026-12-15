@@ -225,7 +225,7 @@ async function upload(): Promise<void> {
 
 <style scoped>
 .media-block {
-  margin: 1.5em 0;
+  margin: 1.25em 0;
 }
 
 .media-action {

@@ -44,8 +44,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Editor } from '@tiptap/core'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { TableMap } from '@tiptap/pm/tables'
 import { Plus } from 'lucide-vue-next'
+import { locateTable } from '../editor/tableSelection'
 
 const props = defineProps<{ editor: Editor }>()
 
@@ -152,25 +154,70 @@ function reposition(): void {
   else hideNow()
 }
 
+interface ResolvedTable {
+  /** 表格节点在文档中的起始位置（table 开始标签之前）。 */
+  pos: number
+  /** 表格内容起点（第一个 row 之前）。 */
+  start: number
+  node: ProseMirrorNode
+}
+
+/**
+ * 从 DOM 表格反查 ProseMirror 中的表格节点。
+ * posAtDOM(table, 0) 在不同浏览器/节点视图下可能返回表格前，也可能返回表格内容起点，
+ * 两种都要兼容，否则点击 + 会静默失败。
+ */
+function resolveTable(table: HTMLElement): ResolvedTable | null {
+  const view = props.editor.view
+  const fromPosition = (position: number): ResolvedTable | null => {
+    const $position = view.state.doc.resolve(position)
+    for (let depth = $position.depth; depth > 0; depth -= 1) {
+      const node = $position.node(depth)
+      if (node.type.name === 'table') {
+        return { pos: $position.before(depth), start: $position.start(depth), node }
+      }
+    }
+    const node = view.state.doc.nodeAt(position)
+    return node?.type.name === 'table' ? { pos: position, start: position + 1, node } : null
+  }
+  try {
+    const resolved = fromPosition(view.posAtDOM(table, 0))
+    if (resolved) return resolved
+  } catch {
+    // 忽略，继续用坐标兜底。
+  }
+  // 兜底：取表格左上角内部一点的文档位置，再从祖先节点中找表格。
+  const rect = table.getBoundingClientRect()
+  if (!rect.width || !rect.height) return null
+  const coords = view.posAtCoords({
+    left: rect.left + Math.min(24, rect.width / 2),
+    top: rect.top + Math.min(24, rect.height / 2),
+  })
+  const resolved = coords ? fromPosition(coords.pos) : null
+  if (resolved) return resolved
+  // 最后兜底：光标当前就在表格里时，直接使用光标所在的表格。
+  const location = locateTable(props.editor.state.selection.$from)
+  return location
+    ? { pos: location.tableStart - 1, start: location.tableStart, node: location.table }
+    : null
+}
+
 function apply(mode: 'row' | 'column'): void {
   const table = activeTable
   if (!table) return
-  const view = props.editor.view
   hideNow()
-  let tablePos = -1
-  try {
-    tablePos = view.posAtDOM(table, 0)
-  } catch {
-    return
-  }
-  const node = view.state.doc.nodeAt(tablePos)
-  if (!node || node.type.name !== 'table') return
-  const map = TableMap.get(node)
-  // 直接把光标放到最后一行的第一个单元格 / 最后一列的首个单元格，再执行追加。
+  const resolved = resolveTable(table)
+  if (!resolved) return
+  const map = TableMap.get(resolved.node)
+  if (!map.width || !map.height) return
+  // 取最后一行的第一个单元格 / 最后一列的首个单元格，再执行追加。
   const row = mode === 'row' ? map.height - 1 : 0
   const col = mode === 'row' ? 0 : map.width - 1
-  const cellPos = tablePos + 1 + map.positionAt(row, col, node)
-  const chain = props.editor.chain().focus().setTextSelection(cellPos + 2)
+  const cellPos = resolved.start + map.positionAt(row, col, resolved.node)
+  // cellPos 指向单元格开始标签；+1 进入单元格内部，+2 落在第一段文字中。
+  const textPos = cellPos + 2
+  if (textPos > props.editor.state.doc.content.size) return
+  const chain = props.editor.chain().focus().setTextSelection(textPos)
   if (mode === 'column') chain.addColumnAfter().run()
   else chain.addRowAfter().run()
 }

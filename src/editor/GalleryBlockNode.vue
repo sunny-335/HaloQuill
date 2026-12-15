@@ -243,7 +243,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .gallery-block {
-  margin: 1.5em 0;
+  margin: 1.25em 0;
 }
 
 .gallery-row {

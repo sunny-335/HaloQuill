@@ -8,7 +8,7 @@
           <div class="h-1 w-32 overflow-hidden rounded-full bg-zinc-200"><div class="h-full bg-zinc-800 transition-[width]" :style="{ width: `${progress}%` }" /></div>
         </div>
       </div>
-      <div class="space-y-2 border-t border-zinc-200 bg-white p-2" contenteditable="false">
+      <div v-if="selected" class="space-y-2 border-t border-zinc-200 bg-white p-2" contenteditable="false" @mousedown.stop @click.stop>
         <div class="flex flex-wrap items-center gap-2">
           <input
             :value="draftSrc"
@@ -179,7 +179,7 @@ async function upload(): Promise<void> {
 
 <style scoped>
 .image-block {
-  margin: 1.5em 0;
+  margin: 1.25em 0;
 }
 
 .image-block.ProseMirror-selectednode {

@@ -291,39 +291,55 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_push_sub_fp ON push_subscription(fingerprint);
 `)
+// 兼容旧数据库：推送账号补充用户名（用于过滤自己发的评论/回复），订阅补充设备名称。
+function ensurePushColumns() {
+  const accountColumns = db.prepare('PRAGMA table_info(push_account)').all().map((column) => column.name)
+  if (!accountColumns.includes('username')) {
+    db.exec('ALTER TABLE push_account ADD COLUMN username TEXT')
+  }
+  const subscriptionColumns = db.prepare('PRAGMA table_info(push_subscription)').all().map((column) => column.name)
+  if (!subscriptionColumns.includes('label')) {
+    db.exec('ALTER TABLE push_subscription ADD COLUMN label TEXT')
+  }
+}
+ensurePushColumns()
 const selectPushAccount = db.prepare(
-  'SELECT fingerprint, site_url, token, comment_watermark, thread_state, updated_at FROM push_account WHERE fingerprint = ?',
+  'SELECT fingerprint, site_url, token, comment_watermark, thread_state, username, updated_at FROM push_account WHERE fingerprint = ?',
 )
 const upsertPushAccount = db.prepare(`
-  INSERT INTO push_account (fingerprint, site_url, token, comment_watermark, thread_state, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?)
+  INSERT INTO push_account (fingerprint, site_url, token, comment_watermark, thread_state, username, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(fingerprint) DO UPDATE SET
     site_url = excluded.site_url,
     token = excluded.token,
     comment_watermark = excluded.comment_watermark,
     thread_state = excluded.thread_state,
+    username = COALESCE(excluded.username, push_account.username),
     updated_at = excluded.updated_at
 `)
 const deletePushAccount = db.prepare('DELETE FROM push_account WHERE fingerprint = ?')
 const updatePushAccountState = db.prepare('UPDATE push_account SET comment_watermark = ?, thread_state = ? WHERE fingerprint = ?')
-const allPushAccounts = db.prepare('SELECT fingerprint, site_url, token, comment_watermark, thread_state FROM push_account')
-const selectPushSubs = db.prepare('SELECT id, fingerprint, endpoint, p256dh, auth, enabled FROM push_subscription WHERE fingerprint = ?')
+const allPushAccounts = db.prepare('SELECT fingerprint, site_url, token, comment_watermark, thread_state, username FROM push_account')
+const selectPushSubs = db.prepare('SELECT id, fingerprint, endpoint, p256dh, auth, enabled, label, created_at FROM push_subscription WHERE fingerprint = ?')
 const countPushSubs = db.prepare('SELECT COUNT(*) AS n FROM push_subscription WHERE fingerprint = ? AND enabled = 1')
 const selectPushSubState = db.prepare('SELECT enabled FROM push_subscription WHERE fingerprint = ? AND endpoint = ?')
 const upsertPushSub = db.prepare(`
-  INSERT INTO push_subscription (fingerprint, endpoint, p256dh, auth, enabled, created_at)
-  VALUES (?, ?, ?, ?, 1, ?)
+  INSERT INTO push_subscription (fingerprint, endpoint, p256dh, auth, enabled, label, created_at)
+  VALUES (?, ?, ?, ?, 1, ?, ?)
   ON CONFLICT(endpoint) DO UPDATE SET
     fingerprint = excluded.fingerprint,
     p256dh = excluded.p256dh,
     auth = excluded.auth,
-    enabled = 1
+    enabled = 1,
+    label = COALESCE(excluded.label, push_subscription.label)
 `)
 const deletePushSubByEndpoint = db.prepare('DELETE FROM push_subscription WHERE fingerprint = ? AND endpoint = ?')
+const deletePushSubById = db.prepare('DELETE FROM push_subscription WHERE id = ? AND fingerprint = ?')
+const selectPushSubById = db.prepare('SELECT id, fingerprint, endpoint, enabled FROM push_subscription WHERE id = ?')
 const disablePushSub = db.prepare('UPDATE push_subscription SET enabled = 0 WHERE id = ?')
 // 浏览器会悄悄轮换推送端点（尤其移动端），按旧端点找回订阅后原地换新，避免推送静默失效。
 const selectPushSubByEndpoint = db.prepare(
-  'SELECT id, fingerprint, endpoint, p256dh, auth, enabled FROM push_subscription WHERE endpoint = ?',
+  'SELECT id, fingerprint, endpoint, p256dh, auth, enabled, label FROM push_subscription WHERE endpoint = ?',
 )
 
 /** 启动时把历史明文行迁移为落盘加密，并补齐用户名 HMAC 查找键。 */
@@ -434,9 +450,33 @@ function pushCommentAuthor(item) {
   return name || '匿名'
 }
 
+/** 判断评论/回复是否由当前站点账号本人发出。 */
+function isSelfAuthored(item, selfUsername) {
+  if (!selfUsername) return false
+  const owner = pushCommentField(item, ['owner'])
+    || pushCommentField(item, ['comment', 'spec', 'owner'])
+    || pushCommentField(item, ['reply', 'spec', 'owner'])
+  if (owner?.kind !== 'User') return false
+  return String(owner.name ?? '').trim().toLocaleLowerCase() === selfUsername
+}
+
 async function fetchHaloCommentsForPoll(siteUrl, token) {
   const base = String(siteUrl).replace(/\/+$/, '')
   const url = `${base}/apis/api.console.halo.run/v1alpha1/comments?page=1&size=${PUSH_COMMENT_SIZE}`
+  return fetchHaloJsonForPoll(url, token, '评论')
+}
+
+/**
+ * 读取某条评论下的回复，用于判断本轮新增回复是否全部由自己发出。
+ * 只在线程确实有新回复时调用，避免每轮都额外请求。
+ */
+async function fetchHaloRepliesForPoll(siteUrl, token, commentName) {
+  const base = String(siteUrl).replace(/\/+$/, '')
+  const url = `${base}/apis/api.console.halo.run/v1alpha1/replies?commentName=${encodeURIComponent(commentName)}&page=1&size=50&sort=metadata.creationTimestamp,desc`
+  return fetchHaloJsonForPoll(url, token, '回复')
+}
+
+async function fetchHaloJsonForPoll(url, token, label) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15_000)
   try {
@@ -451,28 +491,44 @@ async function fetchHaloCommentsForPoll(siteUrl, token) {
       signal: controller.signal,
     })
     if (!response.ok) {
-      console.warn(`[push] Halo 评论拉取失败 ${response.status}（${base}），请检查令牌是否过期或站点是否有访问限制`)
+      console.warn(`[push] Halo ${label}拉取失败 ${response.status}`)
       return null
     }
     const body = await response.json().catch(() => null)
     if (!body || !Array.isArray(body.items)) {
-      console.warn(`[push] Halo 评论接口返回的不是预期 JSON（${base}），可能被 CDN / WAF 拦截或站点地址不正确`)
+      console.warn(`[push] Halo ${label}接口返回的不是预期 JSON，可能被 CDN / WAF 拦截或站点地址不正确`)
       return null
     }
     return body.items
   } catch (error) {
-    console.warn(`[push] Halo 评论拉取异常（${base}）：`, error instanceof Error ? error.message : error)
+    console.warn(`[push] Halo ${label}拉取异常：`, error instanceof Error ? error.message : error)
     return null
   } finally {
     clearTimeout(timer)
   }
 }
 
+/** 本轮新增回复是否都为本人发出；无法确认时返回 false，保持原有提醒行为。 */
+async function newThreadRepliesAreSelf(context, commentName, sinceValue, selfUsername) {
+  if (!selfUsername) return false
+  const items = await fetchHaloRepliesForPoll(context.siteUrl, context.token, commentName)
+  if (!items) return false
+  const relevant = items.filter((item) => {
+    const created = pushCommentField(item, ['reply', 'spec', 'creationTime'])
+      || pushCommentField(item, ['reply', 'metadata', 'creationTimestamp'])
+    return pushTimeValue(created) > sinceValue
+  })
+  if (!relevant.length || relevant.length >= 50) return false
+  return relevant.every((item) => isSelfAuthored(item, selfUsername))
+}
+
 /**
  * 根据拉到的评论列表与上一轮状态，计算本轮要推送的通知与下一轮状态。
  * watermark 为空表示首次武装：只记录当前最新时间与各评论串状态，不推送。
+ * 自己发出的评论与回复不提醒，避免「自己回复别人却通知自己」。
  */
-function buildPushNotifications(items, state) {
+async function buildPushNotifications(items, state, context = {}) {
+  const selfUsername = String(context.username ?? '').trim().toLocaleLowerCase()
   const watermark = typeof state.comment_watermark === 'string' ? state.comment_watermark : ''
   let threadState = {}
   try {
@@ -496,9 +552,9 @@ function buildPushNotifications(items, state) {
     }
     if (!name) continue
 
-    // 1) 新评论：创建时间晚于水位线（含待审核）。
+    // 1) 新评论：创建时间晚于水位线（含待审核）；自己发的评论不提醒。
     const isNewComment = Boolean(watermark) && createdValue > watermarkValue
-    if (isNewComment) {
+    if (isNewComment && !isSelfAuthored(item, selfUsername)) {
       const author = pushCommentAuthor(item)
       const subject = pushCommentSubject(item)
       const text = stripHtmlForPush(pushCommentField(item, ['comment', 'spec', 'raw']))
@@ -526,13 +582,17 @@ function buildPushNotifications(items, state) {
     if (watermark && !isNewComment && (
       (hasPreviousThread && pendingNow > pendingPrev) || pushTimeValue(lastNow) > lastReplyBaseline
     )) {
-      const subject = pushCommentSubject(item)
-      notifications.push({
-        title: `《${subject}》有新回复`,
-        body: pendingNow > 0 ? `${pendingNow} 条待审核回复待处理` : '打开评论页查看新回复',
-        tag: `reply-${name}`,
-        url: '/comments',
-      })
+      // 回复作者不在评论列表里，需要额外读取本轮新增回复；全部由自己发出时跳过提醒。
+      const selfReply = await newThreadRepliesAreSelf(context, name, lastReplyBaseline, selfUsername)
+      if (!selfReply) {
+        const subject = pushCommentSubject(item)
+        notifications.push({
+          title: `《${subject}》有新回复`,
+          body: pendingNow > 0 ? `${pendingNow} 条待审核回复待处理` : '打开评论页查看新回复',
+          tag: `reply-${name}`,
+          url: '/comments',
+        })
+      }
     }
     threadState[name] = {
       replyCount: Number(status.replyCount ?? 0),
@@ -623,9 +683,13 @@ async function checkPushAccount(account) {
   if (!siteUrl || !token) return
   const items = await fetchHaloCommentsForPoll(siteUrl, token)
   if (!items) return
-  const { notifications, nextState } = buildPushNotifications(items, {
+  const { notifications, nextState } = await buildPushNotifications(items, {
     comment_watermark: account.comment_watermark,
     thread_state: account.thread_state,
+  }, {
+    siteUrl,
+    token,
+    username: account.username,
   })
   if (notifications.length > 0) {
     console.log(`[push] 账号 ${account.fingerprint.slice(0, 8)} 发现 ${notifications.length} 条新消息，推送到 ${subs.length} 台设备`)
@@ -1395,6 +1459,9 @@ async function handlePushApi(req, res, segments, searchParams) {
       return
     }
     const token = requireString(body.token, 4096, 'token')
+    // 用于过滤「自己发的评论/回复」；设备名称用于设备管理列表展示。
+    const username = typeof body.username === 'string' ? body.username.trim().slice(0, 64) : ''
+    const deviceLabel = typeof body.deviceLabel === 'string' ? body.deviceLabel.trim().slice(0, 80) : ''
     const now = new Date().toISOString()
     // 已有水位线则保留（避免重推历史）；首次订阅以「订阅时刻」为基准，
     // 这样订阅之后产生的评论下一轮就能推送，不会被首轮轮询的武装动作静默吞掉。
@@ -1408,15 +1475,66 @@ async function handlePushApi(req, res, segments, searchParams) {
       seal(token),
       keepState && existing?.comment_watermark ? existing.comment_watermark : now,
       keepState ? existing?.thread_state ?? null : null,
+      username || null,
       now,
     )
-    upsertPushSub.run(fingerprint, endpoint, p256dh, auth, now)
+    upsertPushSub.run(fingerprint, endpoint, p256dh, auth, deviceLabel || null, now)
     const count = countPushSubs.get(fingerprint)
     sendJson(res, 200, {
       ok: true,
       deviceEnabled: true,
       subscriptionCount: Number(count?.n ?? 0),
     })
+    return
+  }
+
+  if (action === 'devices' && req.method === 'GET') {
+    const fingerprint = decodeURIComponent(searchParams.get('fingerprint') ?? '')
+    if (!FINGERPRINT_PATTERN.test(fingerprint)) {
+      sendJson(res, 400, { error: 'fingerprint 不合法' })
+      return
+    }
+    const endpoint = searchParams.get('endpoint') ?? ''
+    const rows = selectPushSubs.all(fingerprint) || []
+    sendJson(res, 200, {
+      devices: rows.map((row) => ({
+        id: row.id,
+        label: row.label || '',
+        createdAt: row.created_at || '',
+        enabled: row.enabled === 1,
+        current: Boolean(endpoint) && row.endpoint === endpoint,
+      })),
+    })
+    return
+  }
+
+  if (action === 'devices' && segments[3] === 'remove' && req.method === 'POST') {
+    const body = await readJson(req, 8 * 1024)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      sendJson(res, 400, { error: '请求体必须是 JSON 对象' })
+      return
+    }
+    const fingerprint = requireString(body.fingerprint, 64, 'fingerprint')
+    if (!FINGERPRINT_PATTERN.test(fingerprint)) {
+      sendJson(res, 400, { error: 'fingerprint 不合法' })
+      return
+    }
+    const id = Number(body.id)
+    if (!Number.isInteger(id) || id <= 0) {
+      sendJson(res, 400, { error: '设备 id 不合法' })
+      return
+    }
+    const row = selectPushSubById.get(id)
+    if (!row || row.fingerprint !== fingerprint) {
+      sendJson(res, 404, { error: '设备不存在' })
+      return
+    }
+    deletePushSubById.run(id, fingerprint)
+    const remaining = Number(countPushSubs.get(fingerprint)?.n ?? 0)
+    if (remaining === 0) {
+      try { deletePushAccount.run(fingerprint) } catch { /* ignore */ }
+    }
+    sendJson(res, 200, { ok: true, subscriptionCount: remaining })
     return
   }
 
@@ -1525,7 +1643,7 @@ async function handlePushApi(req, res, segments, searchParams) {
     }
     const now = new Date().toISOString()
     if (oldEndpoint !== endpoint) deletePushSubByEndpoint.run(existing.fingerprint, oldEndpoint)
-    upsertPushSub.run(existing.fingerprint, endpoint, p256dh, auth, now)
+    upsertPushSub.run(existing.fingerprint, endpoint, p256dh, auth, existing.label ?? null, now)
     sendJson(res, 200, { ok: true })
     return
   }

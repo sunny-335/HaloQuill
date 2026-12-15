@@ -99,7 +99,7 @@ input.outline-none:focus-visible {
   outline: none;
   color: #27272a;
   font-size: 16px;
-  line-height: 1.8;
+  line-height: 1.75;
   word-break: break-word;
 }
 
@@ -108,7 +108,7 @@ input.outline-none:focus-visible {
 }
 
 .writer-editor .ProseMirror p {
-  margin: 0 0 1.15em;
+  margin: 0 0 0.9em;
 }
 
 .writer-editor .ProseMirror h1,
@@ -117,7 +117,7 @@ input.outline-none:focus-visible {
 .writer-editor .ProseMirror h4,
 .writer-editor .ProseMirror h5,
 .writer-editor .ProseMirror h6 {
-  margin: 1.65em 0 0.7em;
+  margin: 1.35em 0 0.55em;
   color: #18181b;
   font-weight: 650;
   line-height: 1.35;
@@ -133,8 +133,8 @@ input.outline-none:focus-visible {
 
 .writer-editor .ProseMirror ul,
 .writer-editor .ProseMirror ol {
-  margin: 0 0 1.25em;
-  padding-left: 1.6em;
+  margin: 0 0 1em;
+  padding-left: 1.5em;
 }
 
 /* Tailwind 的 preflight 会把 ul/ol 的 list-style 重置为 none，
@@ -153,11 +153,11 @@ input.outline-none:focus-visible {
 .writer-editor .ProseMirror ol ol ol { list-style-type: lower-roman; }
 
 .writer-editor .ProseMirror li {
-  margin: 0.2em 0;
+  margin: 0.12em 0;
 }
 
 .writer-editor .ProseMirror li > p {
-  margin: 0 0 0.4em;
+  margin: 0 0 0.3em;
 }
 
 .writer-editor .ProseMirror li > p:last-child {
@@ -174,7 +174,7 @@ input.outline-none:focus-visible {
 }
 
 .writer-editor .ProseMirror blockquote {
-  margin: 1.5em 0;
+  margin: 1.2em 0;
   padding-left: 1em;
   border-left: 3px solid #d4d4d8;
   color: #71717a;
@@ -196,7 +196,7 @@ input.outline-none:focus-visible {
 }
 
 .writer-editor .ProseMirror hr {
-  margin: 2.5em 0;
+  margin: 2.2em 0;
   border: 0;
   border-top: 1px solid #e4e4e7;
 }
@@ -211,7 +211,7 @@ input.outline-none:focus-visible {
 }
 
 .writer-editor .ProseMirror pre {
-  margin: 1.5em 0;
+  margin: 1.25em 0;
   padding: 1.1em 1.25em;
   overflow-x: auto;
   border-radius: 12px;
@@ -319,11 +319,11 @@ input.outline-none:focus-visible {
 }
 
 .writer-editor .ProseMirror ul[data-type="taskList"] li p {
-  margin-bottom: 0.35em;
+  margin-bottom: 0.25em;
 }
 
 .writer-editor .ProseMirror .tableWrapper {
-  margin: 1.5em 0;
+  margin: 1.2em 0;
   overflow-x: auto;
 }
 

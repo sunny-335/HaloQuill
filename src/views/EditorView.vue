@@ -12,7 +12,7 @@
         <span class="mr-1 shrink-0 text-[11px] text-zinc-400">{{ characterCount }} 字</span>
         <button type="button" class="header-icon" aria-label="AI 助手" title="AI 助手" @click="openAi"><Sparkles :size="19" stroke-width="1.8" /></button>
         <button type="button" class="header-icon" aria-label="文章设置" title="文章设置" @click="showPostSettings = true"><Settings2 :size="19" stroke-width="1.8" /></button>
-        <button v-if="canPreview" type="button" class="header-icon md:!w-auto md:gap-2 md:px-3" aria-label="主题预览" title="在当前主题中预览（需浏览器已登录 Halo 控制台）" @click="openPreview"><Eye :size="19" stroke-width="1.8" /><span class="hidden text-xs font-medium md:inline">预览</span></button>
+        <button v-if="canPreview" type="button" class="header-icon md:!w-auto md:gap-2 md:px-3" aria-label="保存并预览" title="保存到 Halo 后打开主题预览" :disabled="previewing || draft?.syncStatus === 'syncing'" @click="openPreview"><van-loading v-if="previewing" size="16" /><Eye v-else :size="19" stroke-width="1.8" /><span class="hidden text-xs font-medium md:inline">{{ previewing ? '保存中' : '预览' }}</span></button>
         <button type="button" class="header-icon md:!w-auto md:gap-2 md:px-3" aria-label="保存到 Halo" title="保存到 Halo" :disabled="draft?.syncStatus === 'syncing'" @click="saveToHalo"><CloudUpload :size="19" stroke-width="1.8" /><span class="hidden text-xs font-medium md:inline">保存</span></button>
         <button type="button" class="ml-1 h-10 rounded-xl bg-zinc-900 px-3 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-700 disabled:opacity-40 md:px-4" :disabled="draft?.syncStatus === 'syncing'" @click="publish">发布</button>
       </div>
@@ -29,6 +29,7 @@
             <BlockHandle v-if="editor" :editor="editor" />
             <TableInsertControls v-if="editor" :editor="editor" />
             <EditorContextMenu v-if="editor" :editor="editor" @link="openLinkDialog" />
+            <EditorBubbleToolbar v-if="editor" :editor="editor" :state="toolbarState" />
           </div>
           <div v-if="toolbarState.formatPainter" class="mt-6 flex items-center justify-end border-t border-zinc-100 pt-3 text-[11px] text-zinc-400">
             <span class="rounded-full bg-zinc-900 px-3 py-1 text-[10px] text-white">格式刷已启用，请选择目标文字</span>
@@ -165,6 +166,7 @@ import SyncStatus from '../components/SyncStatus.vue'
 import BlockHandle from '../components/BlockHandle.vue'
 import TableInsertControls from '../components/TableInsertControls.vue'
 import EditorContextMenu from '../components/EditorContextMenu.vue'
+import EditorBubbleToolbar from '../components/EditorBubbleToolbar.vue'
 import EditorOutline, { type OutlineItem } from '../components/EditorOutline.vue'
 import SearchReplacePanel from '../components/SearchReplacePanel.vue'
 import { SearchReplace } from '../editor/searchReplace'
@@ -181,6 +183,7 @@ import { useSettingsStore } from '../stores/settings'
 import { buildPostPreviewUrl, fetchTaxonomies, createTaxonomy } from '../lib/halo'
 import { uploadAttachment } from '../lib/uploader'
 import { matchesShortcut, SHORTCUT_DEFINITIONS } from '../lib/shortcuts'
+import { normalizeLink } from '../lib/utils'
 import { dialogConfirmColor } from '../stores/theme'
 import { flushAccountPush } from '../lib/accountSync'
 
@@ -385,10 +388,9 @@ const saveLabel = computed(() => {
   return current.lastSyncedAt ? '本机已保存 · 有未同步修改' : '本机已保存 · 尚未同步到 Halo'
 })
 
-/** 已同步到 Halo 的草稿才能打开主题预览：需要文章名与站点地址。 */
-const canPreview = computed(() => Boolean(
-  draft.value?.lastSyncedAt && draft.value?.postName && settings.isConfigured,
-))
+/** 只要配置了 Halo 就能预览；点击预览会先把当前内容保存并同步到 Halo。 */
+const canPreview = computed(() => Boolean(draft.value && settings.isConfigured))
+const previewing = ref(false)
 
 function updateEditorState(instance: Editor): void {
   toolbarState.bold = instance.isActive('bold')
@@ -629,13 +631,6 @@ function openLinkDialog(): void {
   linkUrl.value = attrs.href || ''
   linkNewWindow.value = attrs.href ? attrs.target === '_blank' : true
   showLinkDialog.value = true
-}
-
-function normalizeLink(value: string): string {
-  const trimmed = value.trim()
-  if (/^(?:https?:\/\/|mailto:|tel:|\/|#)/i.test(trimmed)) return trimmed
-  if (/^[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(trimmed)) return `https://${trimmed}`
-  return ''
 }
 
 function applyLink(): void {
@@ -1035,15 +1030,39 @@ async function backToArticles(): Promise<void> {
   await router.push({ name: 'drafts' })
 }
 
-/** 打开 Halo 主题预览：未发布的草稿也能用当前主题渲染查看效果。 */
-function openPreview(): void {
+/** 打开 Halo 主题预览前先保存并同步，确保看到的就是当前编辑内容。 */
+async function openPreview(): Promise<void> {
   const current = draft.value
-  if (!current || !canPreview.value) return
-  // 预览展示的是 Halo 上已保存的版本；本地还有未同步改动时先提示，避免误以为看到的是最新内容。
-  if (current.syncStatus === 'local') {
-    showToast('预览的是上次同步到 Halo 的版本，未同步的本地改动暂不显示')
+  if (!current || !settings.isConfigured || previewing.value) return
+  if (current.syncStatus === 'syncing') {
+    showToast('正在同步到 Halo，请稍候再预览')
+    return
   }
-  window.open(buildPostPreviewUrl(settings.config.siteUrl, current.postName), '_blank', 'noopener,noreferrer')
+  if (editor.value) current.html = withHeadingIds(editor.value.getHTML())
+  // 先同步打开窗口，避免 await 之后被浏览器拦截弹窗。
+  const previewWindow = window.open('about:blank', '_blank')
+  if (!previewWindow) {
+    showFailToast('浏览器拦截了预览窗口，请允许本站弹出窗口')
+    return
+  }
+  previewing.value = true
+  try {
+    window.clearTimeout(saveTimer)
+    await store.persistCurrent(false, true, true)
+    const ok = await store.syncDraft(current.id, false)
+    const saved = store.currentDraft ?? current
+    if (!ok || !saved.postName) {
+      previewWindow.close()
+      return
+    }
+    previewWindow.opener = null
+    previewWindow.location.href = buildPostPreviewUrl(settings.config.siteUrl, saved.postName)
+  } catch (error) {
+    previewWindow.close()
+    showFailToast(error instanceof Error ? error.message : '预览失败')
+  } finally {
+    previewing.value = false
+  }
 }
 
 async function saveToHalo(): Promise<void> {

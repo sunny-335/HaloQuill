@@ -279,6 +279,7 @@ function rearmPushOnVisible(): void {
     fingerprint: readAccountFingerprint(),
     siteUrl: readAccountSiteUrl(),
     token,
+    username: auth.username,
   })
 }
 
@@ -293,7 +294,6 @@ watch(
   async (loggedIn) => {
     if (!loggedIn) return
     await draftsStore.initialize()
-    await draftsStore.ensureFirstRunDraft()
     void momentsStore.detect()
     void feedStore.detect()
     void linksStore.detect()
@@ -389,6 +389,7 @@ watch(
       fingerprint: readAccountFingerprint(),
       siteUrl: readAccountSiteUrl(),
       token,
+      username: auth.username,
     }
     if (isLocallyEnabled()) {
       void armPushIfEnabled(creds)
@@ -400,6 +401,8 @@ watch(
       stopForegroundAlerts = startForegroundCommentAlerts(
         { ...settings.config, siteUrl: creds.siteUrl, token },
         handleForegroundAlert,
+        undefined,
+        auth.username,
       )
     }
   },

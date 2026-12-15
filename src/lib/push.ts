@@ -126,6 +126,40 @@ export interface PushStatus {
   subscriptionCount: number
 }
 
+export interface PushDevice {
+  id: number
+  label: string
+  createdAt: string
+  enabled: boolean
+  current: boolean
+}
+
+/** 根据 UA 生成一个可读的设备名称，便于在设备管理里区分旧设备。 */
+export function describeDevice(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  const platform = /iPhone|iPad|iPod/i.test(ua)
+    ? 'iOS'
+    : /Android/i.test(ua)
+      ? 'Android'
+      : /Mac OS X|Macintosh/i.test(ua)
+        ? 'macOS'
+        : /Windows/i.test(ua)
+          ? 'Windows'
+          : /Linux/i.test(ua)
+            ? 'Linux'
+            : ''
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /Chrome\//i.test(ua)
+      ? 'Chrome'
+      : /Firefox\//i.test(ua)
+        ? 'Firefox'
+        : /Safari\//i.test(ua)
+          ? 'Safari'
+          : '浏览器'
+  return [browser, platform].filter(Boolean).join(' · ') || '当前设备'
+}
+
 export async function getPushStatus(fingerprint: string, endpoint = ''): Promise<PushStatus> {
   if (!fingerprint) return { deviceEnabled: false, subscriptionCount: 0 }
   const query = new URLSearchParams({ fingerprint })
@@ -136,6 +170,33 @@ export async function getPushStatus(fingerprint: string, endpoint = ''): Promise
     deviceEnabled: Boolean(body?.deviceEnabled),
     subscriptionCount: Number(body?.subscriptionCount ?? 0),
   }
+}
+
+/** 读取账号下全部推送设备（含已失效的历史设备）。 */
+export async function listPushDevices(fingerprint: string, endpoint = ''): Promise<PushDevice[]> {
+  if (!fingerprint) return []
+  const query = new URLSearchParams({ fingerprint })
+  if (endpoint) query.set('endpoint', endpoint)
+  const response = await appFetch(`/devices?${query.toString()}`)
+  const body = await response.json().catch(() => null) as { devices?: Partial<PushDevice>[] } | null
+  return (body?.devices ?? []).map((device) => ({
+    id: Number(device.id ?? 0),
+    label: String(device.label ?? ''),
+    createdAt: String(device.createdAt ?? ''),
+    enabled: Boolean(device.enabled),
+    current: Boolean(device.current),
+  })).filter((device) => device.id > 0)
+}
+
+/** 移除指定设备；返回移除后仍可接收推送的设备数。 */
+export async function removePushDevice(fingerprint: string, id: number): Promise<number> {
+  const response = await appFetch('/devices/remove', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fingerprint, id }),
+  })
+  const body = await response.json().catch(() => null) as { subscriptionCount?: number } | null
+  return Number(body?.subscriptionCount ?? 0)
 }
 
 /** 让服务器立刻给本机发一条测试通知，用于确认系统通知栏是否真的能显示。 */
@@ -242,6 +303,7 @@ export interface PushCredentials {
   fingerprint: string
   siteUrl: string
   token: string
+  username: string
 }
 
 /** 申请通知权限 → 订阅浏览器推送 → 把订阅与令牌上报服务器。 */
@@ -286,6 +348,9 @@ export async function enablePush(creds: PushCredentials): Promise<PushStatus> {
       fingerprint: creds.fingerprint,
       siteUrl: creds.siteUrl,
       token: creds.token,
+      // 服务端用它过滤自己发的评论/回复，避免自己回复别人时提醒自己。
+      username: creds.username,
+      deviceLabel: describeDevice(),
       subscription: {
         endpoint: subscription.endpoint,
         keys: {

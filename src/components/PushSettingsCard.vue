@@ -36,6 +36,40 @@
       </button>
       <span v-if="error" class="text-rose-600">{{ error }}</span>
     </div>
+
+    <div v-if="supported && devices.length" class="mt-4 overflow-hidden rounded-xl border border-zinc-100">
+      <div class="flex items-center justify-between bg-zinc-50/70 px-3 py-2">
+        <span class="text-[11px] font-medium text-zinc-600">接收设备 · {{ activeDeviceCount }} 台在用</span>
+        <button type="button" class="text-[11px] text-zinc-400 transition hover:text-zinc-700" :disabled="refreshingDevices" @click="refreshDevices">
+          {{ refreshingDevices ? '刷新中…' : '刷新' }}
+        </button>
+      </div>
+      <ul>
+        <li v-for="device in devices" :key="device.id" class="flex items-center gap-3 border-t border-zinc-100 px-3 py-2.5">
+          <div class="min-w-0 flex-1">
+            <p class="flex flex-wrap items-center gap-1.5 text-xs text-zinc-700">
+              <span class="truncate">{{ device.label || '未知设备' }}</span>
+              <span v-if="device.current" class="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-600">本机</span>
+              <span v-if="!device.enabled" class="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[9px] text-zinc-400">已失效</span>
+            </p>
+            <p class="mt-0.5 text-[10px] text-zinc-400">{{ formatDeviceTime(device.createdAt) }}</p>
+          </div>
+          <span v-if="device.current" class="shrink-0 text-[10px] text-zinc-400">当前使用</span>
+          <button
+            v-else
+            type="button"
+            class="shrink-0 rounded-lg border border-zinc-200 px-2.5 py-1 text-[10px] text-zinc-500 transition hover:border-rose-200 hover:text-rose-500 disabled:opacity-40"
+            :disabled="removingId === device.id"
+            @click="onRemoveDevice(device)"
+          >
+            {{ removingId === device.id ? '移除中…' : '移除' }}
+          </button>
+        </li>
+      </ul>
+      <p class="border-t border-zinc-100 px-3 py-2 text-[10px] leading-4 text-zinc-400">
+        换浏览器、清除站点数据或重装应用后可能留下旧设备，可在这里移除，避免数量只增不减。
+      </p>
+    </div>
   </section>
 </template>
 
@@ -52,12 +86,15 @@ import {
   getPushStatus,
   isLocallyEnabled,
   isPushSupported,
+  listPushDevices,
   notificationPermission,
   readAccountFingerprint,
   readAccountSiteUrl,
   readCurrentPushEndpoint,
+  removePushDevice,
   sendTestPush,
   type PushCredentials,
+  type PushDevice,
   type PushStatus,
 } from '../lib/push'
 
@@ -68,14 +105,20 @@ const supported = ref(false)
 // 只表示「本机」是否在接收推送，账号下其它设备的状态不能拿来点亮本机开关。
 const enabled = ref(false)
 const subscriptionCount = ref(0)
+const devices = ref<PushDevice[]>([])
 const busy = ref(false)
+const refreshingDevices = ref(false)
+const removingId = ref(0)
 const error = ref('')
+
+const activeDeviceCount = computed(() => devices.value.filter((device) => device.enabled).length)
 
 function currentCredentials(): PushCredentials {
   return {
     fingerprint: readAccountFingerprint(),
     siteUrl: readAccountSiteUrl(),
     token: settings.config.token,
+    username: auth.username,
   }
 }
 
@@ -101,6 +144,7 @@ onMounted(async () => {
       await refreshStatus()
     }
   }
+  await refreshDevices()
 })
 
 const statusText = computed(() => {
@@ -126,6 +170,42 @@ async function refreshStatus(): Promise<PushStatus | null> {
     return status
   } catch {
     return null
+  }
+}
+
+async function refreshDevices(): Promise<void> {
+  if (!readAccountFingerprint()) return
+  refreshingDevices.value = true
+  try {
+    const endpoint = await readCurrentPushEndpoint()
+    devices.value = await listPushDevices(readAccountFingerprint(), endpoint)
+    subscriptionCount.value = devices.value.filter((device) => device.enabled).length
+  } catch {
+    // 设备列表失败不影响开关状态。
+  } finally {
+    refreshingDevices.value = false
+  }
+}
+
+function formatDeviceTime(value: string): string {
+  const time = Date.parse(value)
+  if (!Number.isFinite(time)) return '登记时间未知'
+  return `${new Date(time).toLocaleDateString('zh-CN')} 登记`
+}
+
+async function onRemoveDevice(device: PushDevice): Promise<void> {
+  if (!auth.loggedIn || !device.id || removingId.value) return
+  removingId.value = device.id
+  error.value = ''
+  try {
+    subscriptionCount.value = await removePushDevice(readAccountFingerprint(), device.id)
+    await refreshDevices()
+    showSuccessToast('已移除该设备')
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '移除设备失败'
+    showFailToast({ message: error.value, duration: 5000 })
+  } finally {
+    removingId.value = 0
   }
 }
 
@@ -160,6 +240,7 @@ async function onToggle(next: boolean): Promise<void> {
     enabled.value = status ? status.deviceEnabled : isLocallyEnabled()
   } finally {
     busy.value = false
+    await refreshDevices()
   }
 }
 

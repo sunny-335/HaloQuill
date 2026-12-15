@@ -10,6 +10,8 @@ function comment(
     pendingReplyCount?: number
     lastReplyTime?: string
     author?: string
+    ownerKind?: string
+    ownerName?: string
     raw?: string
   } = {},
 ): ListedComment {
@@ -26,7 +28,11 @@ function comment(
         lastReplyTime: options.lastReplyTime,
       },
     },
-    owner: { displayName: options.author ?? '访客' },
+    owner: {
+      displayName: options.author ?? '访客',
+      kind: options.ownerKind,
+      name: options.ownerName,
+    },
     subject: { kind: 'Post', spec: { title: '测试文章' } },
   }
 }
@@ -118,5 +124,27 @@ describe('浏览器前台评论提醒', () => {
     expect(result.alerts).toHaveLength(4)
     expect(result.alerts[3].tag).toBe('foreground-comments-summary')
     expect(result.alerts[3].body).toContain('3 条')
+  })
+
+  it('自己发出的评论不提醒自己', () => {
+    const previous = state('2026-01-02T00:00:00Z')
+    const result = diffCommentAlerts([
+      comment('mine', '2026-01-02T00:01:00Z', { ownerKind: 'User', ownerName: 'admin' }),
+      comment('other', '2026-01-02T00:02:00Z', { author: '访客' }),
+    ], previous, Date.now(), { selfUsername: 'admin' })
+    expect(result.alerts).toHaveLength(1)
+    expect(result.alerts[0].tag).toBe('foreground-comment-other')
+  })
+
+  it('本轮新增回复全部由自己发出时跳过回复提醒', () => {
+    const previous = state('2026-01-02T00:00:00Z', {
+      old: { pendingReplyCount: 0, lastReplyTime: '2026-01-01T00:00:00Z' },
+    })
+    const items = [comment('old', '2026-01-01T00:00:00Z', { lastReplyTime: '2026-01-02T00:01:00Z' })]
+    const result = diffCommentAlerts(items, previous, Date.now(), {
+      selfUsername: 'admin',
+      selfReplyThreads: new Set(['old']),
+    })
+    expect(result.alerts).toEqual([])
   })
 })

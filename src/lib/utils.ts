@@ -51,6 +51,14 @@ export function normalizeSiteUrl(value: string): string {
   return value.trim().replace(/\/+$/, '')
 }
 
+/** 宽松地把用户输入的链接补全为可用 URL；无法识别时返回空字符串。 */
+export function normalizeLink(value: string): string {
+  const trimmed = value.trim()
+  if (/^(?:https?:\/\/|mailto:|tel:|\/|#)/i.test(trimmed)) return trimmed
+  if (/^[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(trimmed)) return `https://${trimmed}`
+  return ''
+}
+
 export function slugify(title: string, fallback: string): string {
   const slug = title
     .trim()

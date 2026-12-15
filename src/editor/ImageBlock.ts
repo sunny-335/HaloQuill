@@ -28,6 +28,10 @@ export const ImageBlock = Node.create<Record<string, never>, ImageBlockStorage>(
         default: '',
         parseHTML: (element) => element.querySelector('a')?.getAttribute('href') ?? '',
       },
+      hrefTarget: {
+        default: '_blank',
+        parseHTML: (element) => element.querySelector('a')?.getAttribute('target') || '_blank',
+      },
       caption: {
         default: '',
         parseHTML: (element) => element.querySelector('figcaption')?.textContent
@@ -55,7 +59,7 @@ export const ImageBlock = Node.create<Record<string, never>, ImageBlockStorage>(
   },
 
   renderHTML({ node }) {
-    const { src, alt, href, caption, size, align } = node.attrs
+    const { src, alt, href, hrefTarget, caption, size, align } = node.attrs
     if (!src) return ['figure', { 'data-type': 'image-block' }]
     // 尺寸/对齐写在 img 自身；同时用 width 属性与 figure 的 align-items 兜底 Halo 的规范化。
     const image: [string, Record<string, string>] = ['img', {
@@ -66,9 +70,17 @@ export const ImageBlock = Node.create<Record<string, never>, ImageBlockStorage>(
       height: 'auto',
       style: mediaInnerStyle(size, align),
     }]
-    const body: unknown = href
-      ? ['a', { href, target: '_blank', rel: 'noopener noreferrer', style: 'display:block;' }, image]
-      : image
+    let body: unknown = image
+    if (href) {
+      const linkAttrs: Record<string, string> = { href, style: 'display:block;' }
+      if (hrefTarget && hrefTarget !== '_self') {
+        linkAttrs.target = '_blank'
+        linkAttrs.rel = 'noopener noreferrer'
+      } else {
+        linkAttrs.target = '_self'
+      }
+      body = ['a', linkAttrs, image]
+    }
     const children: unknown[] = [body]
     if (caption) children.push(['figcaption', {
       style: `font-size:0.85em;color:#8a8a8a;margin-top:0.5em;text-align:${align === 'left' ? 'left' : align === 'right' ? 'right' : 'center'};`,

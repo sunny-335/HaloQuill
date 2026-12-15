@@ -110,6 +110,9 @@ export interface CommentAuthor {
   displayName: string
   website: string
   avatar: string
+  /** 原始身份类型与标识，用于判断是否是当前登录账号本人。 */
+  kind?: string
+  name?: string
 }
 
 /** 页面统一使用的评论结构（管理页与弹窗共用）。 */
@@ -307,6 +310,8 @@ function authorOf(owner: CommentOwner | undefined): CommentAuthor {
     displayName: owner?.displayName?.trim() || '匿名',
     website: owner?.annotations?.website?.trim() ?? '',
     avatar: hash ? cravatar(hash) : '',
+    kind: owner?.kind ?? '',
+    name: owner?.name ?? '',
   }
 }
 

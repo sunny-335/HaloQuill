@@ -8,7 +8,7 @@
     </div>
 
     <!-- 光标在表格内时，在普通工具栏上方追加一行表格专属操作，正文格式仍可继续使用 -->
-    <div v-if="state.table" class="no-scrollbar mx-auto flex h-11 max-w-[1080px] items-center gap-1 overflow-x-auto border-b border-zinc-100 px-2 md:h-auto md:flex-wrap md:px-8 md:py-1">
+    <div v-if="state.table" class="no-scrollbar mx-auto flex h-11 max-w-[1080px] items-center gap-1 overflow-x-auto border-b border-zinc-100 px-2 md:px-8 md:py-0.5">
       <span class="mr-1 flex shrink-0 items-center gap-1.5 pl-1 text-[11px] font-medium text-zinc-500"><Table2 :size="15" /> 表格</span>
       <button type="button" class="table-tool" @mousedown.prevent @click="emit('command', 'addRowBefore')"><ArrowUpToLine :size="15" /> 上方行</button>
       <button type="button" class="table-tool" @mousedown.prevent @click="emit('command', 'addRowAfter')"><ArrowDownToLine :size="15" /> 下方行</button>
@@ -24,53 +24,45 @@
       <button type="button" class="table-tool text-red-500" @mousedown.prevent @click="emit('command', 'deleteTable')"><Trash2 :size="15" /> 删除表格</button>
     </div>
 
-    <div class="no-scrollbar mx-auto flex h-[52px] max-w-[1080px] items-center gap-0 overflow-x-auto px-2 md:h-auto md:flex-wrap md:overflow-visible md:px-8 md:py-1">
-      <button type="button" class="toolbar-button" aria-label="撤回" title="撤回" :disabled="!state.canUndo" @mousedown.prevent @click="emit('command', 'undo')"><Undo2 :size="19" /></button>
-      <button type="button" class="toolbar-button" aria-label="重做" title="重做" :disabled="!state.canRedo" @mousedown.prevent @click="emit('command', 'redo')"><Redo2 :size="19" /></button>
+    <div class="no-scrollbar mx-auto flex h-[52px] max-w-[1080px] items-center gap-0 overflow-x-auto px-2 md:h-auto md:flex-nowrap md:px-6 md:py-1">
+      <button type="button" class="toolbar-button" aria-label="撤回" title="撤回" :disabled="!state.canUndo" @mousedown.prevent @click="emit('command', 'undo')"><Undo2 :size="18" /></button>
+      <button type="button" class="toolbar-button" aria-label="重做" title="重做" :disabled="!state.canRedo" @mousedown.prevent @click="emit('command', 'redo')"><Redo2 :size="18" /></button>
       <span class="toolbar-divider" />
 
       <button type="button" class="toolbar-button toolbar-menu" :class="{ 'toolbar-active': state.heading > 0 }" aria-label="选择标题级别" title="标题" @mousedown.prevent @click="showHeadings = true">
-        <Heading :size="19" stroke-width="1.9" />
+        <Heading :size="18" stroke-width="1.9" />
         <span class="text-[10px] font-semibold">{{ state.heading ? `H${state.heading}` : '正文' }}</span>
         <ChevronDown :size="11" class="text-zinc-400" />
       </button>
       <span class="toolbar-divider" />
 
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.bold }" aria-label="加粗" :aria-pressed="state.bold" title="加粗" @mousedown.prevent @click="emit('command', 'bold')"><Bold :size="19" stroke-width="2.1" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.italic }" aria-label="倾斜" :aria-pressed="state.italic" title="倾斜" @mousedown.prevent @click="emit('command', 'italic')"><Italic :size="19" stroke-width="2.1" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.underline }" aria-label="下划线" :aria-pressed="state.underline" title="下划线" @mousedown.prevent @click="emit('command', 'underline')"><Underline :size="19" stroke-width="2.1" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.strike }" aria-label="删除线" :aria-pressed="state.strike" title="删除线" @mousedown.prevent @click="emit('command', 'strike')"><Strikethrough :size="19" stroke-width="2.1" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.highlight }" aria-label="高亮颜色" title="高亮颜色" @mousedown.prevent @click="showHighlights = true"><Highlighter :size="19" /></button>
-      <span class="toolbar-divider" />
-
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.bold }" aria-label="加粗" :aria-pressed="state.bold" title="加粗" @mousedown.prevent @click="emit('command', 'bold')"><Bold :size="18" stroke-width="2.1" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.italic }" aria-label="倾斜" :aria-pressed="state.italic" title="倾斜" @mousedown.prevent @click="emit('command', 'italic')"><Italic :size="18" stroke-width="2.1" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.underline }" aria-label="下划线" :aria-pressed="state.underline" title="下划线" @mousedown.prevent @click="emit('command', 'underline')"><Underline :size="18" stroke-width="2.1" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.strike }" aria-label="删除线" :aria-pressed="state.strike" title="删除线" @mousedown.prevent @click="emit('command', 'strike')"><Strikethrough :size="18" stroke-width="2.1" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.highlight }" aria-label="高亮颜色" title="高亮颜色" @mousedown.prevent @click="showHighlights = true"><Highlighter :size="18" /></button>
       <button type="button" class="toolbar-button" aria-label="字体颜色" title="字体颜色" @mousedown.prevent @click="showColors = true">
-        <Palette :size="19" />
+        <Palette :size="18" />
         <span class="mt-0.5 h-1 w-4 rounded-full" :style="{ backgroundColor: state.color || '#18181b' }" />
       </button>
-      <button type="button" class="toolbar-button toolbar-menu" aria-label="字体大小" title="字体大小" @mousedown.prevent @click="showFontSizes = true">
-        <Type :size="18" />
-        <ChevronDown :size="11" class="text-zinc-400" />
-      </button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.superscript }" aria-label="上标" :aria-pressed="state.superscript" title="上标" @mousedown.prevent @click="emit('command', 'superscript')"><Superscript :size="19" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.subscript }" aria-label="下标" :aria-pressed="state.subscript" title="下标" @mousedown.prevent @click="emit('command', 'subscript')"><Subscript :size="19" /></button>
-      <button type="button" class="toolbar-button toolbar-menu" aria-label="行高" title="行高" @mousedown.prevent @click="showLineHeights = true">
-        <Rows3 :size="18" />
+      <button type="button" class="toolbar-button toolbar-menu" aria-label="字号、行高等文字样式" title="文字样式" @mousedown.prevent @click="showTextStyles = true">
+        <Type :size="17" />
         <ChevronDown :size="11" class="text-zinc-400" />
       </button>
       <span class="toolbar-divider" />
 
-      <button type="button" class="toolbar-button" aria-label="查找替换" title="查找替换（Ctrl+F）" @mousedown.prevent @click="emit('command', 'search')"><Search :size="19" /></button>
-      <button type="button" class="toolbar-button" aria-label="清除格式" title="清除格式" @mousedown.prevent @click="emit('command', 'clear')"><RemoveFormatting :size="19" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.formatPainter }" aria-label="格式刷" :aria-pressed="state.formatPainter" title="格式刷：复制当前格式后选中目标文字" @mousedown.prevent @click="emit('command', 'formatPainter')"><Paintbrush :size="19" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.link }" aria-label="链接" :aria-pressed="state.link" title="链接" @mousedown.prevent @click="emit('command', 'link')"><Link2 :size="19" /></button>
+      <button type="button" class="toolbar-button" aria-label="查找替换" title="查找替换（Ctrl+F）" @mousedown.prevent @click="emit('command', 'search')"><Search :size="18" /></button>
+      <button type="button" class="toolbar-button" aria-label="清除格式" title="清除格式" @mousedown.prevent @click="emit('command', 'clear')"><RemoveFormatting :size="18" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.formatPainter }" aria-label="格式刷" :aria-pressed="state.formatPainter" title="格式刷：复制当前格式后选中目标文字" @mousedown.prevent @click="emit('command', 'formatPainter')"><Paintbrush :size="18" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.link }" aria-label="链接" :aria-pressed="state.link" title="链接" @mousedown.prevent @click="emit('command', 'link')"><Link2 :size="18" /></button>
       <span class="toolbar-divider" />
 
       <button type="button" class="toolbar-button toolbar-menu" :class="{ 'toolbar-active': state.bulletList || state.orderedList || state.taskList }" aria-label="列表" title="列表" @mousedown.prevent @click="showLists = true">
-        <List :size="19" />
+        <List :size="18" />
         <ChevronDown :size="11" class="text-zinc-400" />
       </button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.quote }" aria-label="引用块" :aria-pressed="state.quote" title="引用块" @mousedown.prevent @click="emit('command', 'quote')"><TextQuote :size="19" /></button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.codeBlock }" aria-label="代码块" :aria-pressed="state.codeBlock" title="代码块" @mousedown.prevent @click="emit('command', 'codeBlock')"><SquareCode :size="19" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.quote }" aria-label="引用块" :aria-pressed="state.quote" title="引用块" @mousedown.prevent @click="emit('command', 'quote')"><TextQuote :size="18" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.codeBlock }" aria-label="代码块" :aria-pressed="state.codeBlock" title="代码块" @mousedown.prevent @click="emit('command', 'codeBlock')"><SquareCode :size="18" /></button>
       <select
         v-if="state.codeBlock"
         :value="state.codeLanguage"
@@ -80,29 +72,60 @@
       >
         <option v-for="language in CODE_LANGUAGES" :key="language.value" :value="language.value">{{ language.label }}</option>
       </select>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.inlineCode }" aria-label="行内代码" :aria-pressed="state.inlineCode" title="行内代码" @mousedown.prevent @click="emit('command', 'inlineCode')"><Code :size="18" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.inlineCode }" aria-label="行内代码" :aria-pressed="state.inlineCode" title="行内代码" @mousedown.prevent @click="emit('command', 'inlineCode')"><Code :size="17" /></button>
       <button type="button" class="toolbar-button toolbar-menu" aria-label="对齐方式" title="对齐方式" @mousedown.prevent @click="showAlignments = true">
-        <component :is="alignmentIcon" :size="19" />
+        <component :is="alignmentIcon" :size="18" />
         <ChevronDown :size="11" class="text-zinc-400" />
       </button>
       <span class="toolbar-divider" />
 
-      <button type="button" class="toolbar-button" aria-label="插入图片" title="插入图片块" :disabled="uploading" @mousedown.prevent @click="emit('command', 'image')"><ImagePlus :size="19" /></button>
-      <button type="button" class="toolbar-button toolbar-menu" aria-label="插入媒体" title="音频、视频、图片集与嵌入网页" :disabled="uploading" @mousedown.prevent @click="showMedia = true">
-        <Clapperboard :size="19" />
+      <button type="button" class="toolbar-button toolbar-menu" aria-label="插入内容" title="插入图片、媒体、表格与分割线" :disabled="uploading" @mousedown.prevent @click="showInsert = true">
+        <PlusSquare :size="18" />
         <ChevronDown :size="11" class="text-zinc-400" />
       </button>
-      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.table }" :aria-label="state.table ? '表格操作' : '插入表格'" :title="state.table ? '表格操作' : '插入表格'" @mousedown.prevent @click="onTable"><Table2 :size="19" /></button>
-      <button type="button" class="toolbar-button" aria-label="分割线" title="分割线" @mousedown.prevent @click="emit('command', 'horizontalRule')"><Minus :size="19" /></button>
+      <button type="button" class="toolbar-button" :class="{ 'toolbar-active': state.table }" :aria-label="state.table ? '表格操作' : '插入表格'" :title="state.table ? '表格操作' : '插入表格'" @mousedown.prevent @click="onTable"><Table2 :size="18" /></button>
     </div>
 
     <van-action-sheet v-model:show="showHeadings" :actions="headingActions" cancel-text="取消" close-on-click-action title="标题级别" teleport="body" @select="onHeadingSelect" />
     <van-action-sheet v-model:show="showLists" :actions="listActions" cancel-text="取消" close-on-click-action title="列表" teleport="body" @select="onListSelect" />
     <van-action-sheet v-model:show="showAlignments" :actions="alignmentActions" cancel-text="取消" close-on-click-action title="对齐方式" teleport="body" @select="onAlignmentSelect" />
-    <van-action-sheet v-model:show="showFontSizes" :actions="fontSizeActions" cancel-text="取消" close-on-click-action title="字体大小" teleport="body" @select="onFontSizeSelect" />
-    <van-action-sheet v-model:show="showLineHeights" :actions="lineHeightActions" cancel-text="取消" close-on-click-action title="行高" teleport="body" @select="onLineHeightSelect" />
-    <van-action-sheet v-model:show="showMedia" :actions="mediaActions" cancel-text="取消" close-on-click-action title="插入内容" teleport="body" @select="onMediaSelect" />
+    <van-action-sheet v-model:show="showInsert" :actions="insertActions" cancel-text="取消" close-on-click-action title="插入内容" teleport="body" @select="onInsertSelect" />
     <van-action-sheet v-model:show="showTableActions" :actions="tableActions" cancel-text="取消" close-on-click-action title="表格操作" teleport="body" @select="onTableAction" />
+
+    <van-popup v-model:show="showTextStyles" position="bottom" round teleport="body">
+      <div class="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <h2 class="mb-4 text-base font-semibold">文字样式</h2>
+        <p class="mb-2 text-xs font-medium text-zinc-500">字号</p>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="size in fontSizes"
+            :key="size"
+            type="button"
+            class="style-chip"
+            :class="{ 'style-chip-active': state.fontSize === size }"
+            @click="chooseFontSize(size)"
+          >{{ size }}</button>
+          <button type="button" class="style-chip" :class="{ 'style-chip-active': !state.fontSize }" @click="chooseFontSize('')">默认</button>
+        </div>
+        <p class="mb-2 mt-4 text-xs font-medium text-zinc-500">行高</p>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="value in lineHeights"
+            :key="value"
+            type="button"
+            class="style-chip"
+            :class="{ 'style-chip-active': state.lineHeight === value }"
+            @click="chooseLineHeight(value)"
+          >{{ value }}</button>
+          <button type="button" class="style-chip" :class="{ 'style-chip-active': !state.lineHeight }" @click="chooseLineHeight('')">默认</button>
+        </div>
+        <p class="mb-2 mt-4 text-xs font-medium text-zinc-500">上下标</p>
+        <div class="flex gap-1.5">
+          <button type="button" class="style-chip" :class="{ 'style-chip-active': state.superscript }" @click="toggleScript('superscript')">上标 X²</button>
+          <button type="button" class="style-chip" :class="{ 'style-chip-active': state.subscript }" @click="toggleScript('subscript')">下标 X₂</button>
+        </div>
+      </div>
+    </van-popup>
 
     <van-popup v-model:show="showColors" position="bottom" round teleport="body">
       <div class="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -146,9 +169,9 @@ import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import type { ActionSheetAction } from 'vant'
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine,
-  ArrowUpToLine, Bold, ChevronDown, Clapperboard, Code, Heading, Highlighter, ImagePlus, Italic,
-  Link2, List, Merge, Minus, Paintbrush, Palette, Redo2, RemoveFormatting, Rows3, Search, Split,
-  SquareCode, Strikethrough, Subscript, Superscript, Table2, TextQuote, Trash2, Type, Underline, Undo2,
+  ArrowUpToLine, Bold, ChevronDown, Code, Heading, Highlighter, Italic,
+  Link2, List, Merge, Paintbrush, Palette, PlusSquare, Redo2, RemoveFormatting, Rows3, Search, Split,
+  SquareCode, Strikethrough, Table2, TextQuote, Trash2, Type, Underline, Undo2,
 } from 'lucide-vue-next'
 import ColorPalette from './ColorPalette.vue'
 import { CODE_LANGUAGES } from '../editor/codeBlock'
@@ -186,9 +209,8 @@ onBeforeUnmount(() => rootEl.value?.removeEventListener('pointerdown', onToolbar
 const showHeadings = ref(false)
 const showLists = ref(false)
 const showAlignments = ref(false)
-const showFontSizes = ref(false)
-const showLineHeights = ref(false)
-const showMedia = ref(false)
+const showTextStyles = ref(false)
+const showInsert = ref(false)
 const showTableActions = ref(false)
 const showColors = ref(false)
 const showHighlights = ref(false)
@@ -229,22 +251,15 @@ const alignmentActions = computed<WriterAction[]>(() => [
   { name: '两端对齐', value: 'alignJustify', className: props.state.alignJustify ? 'is-active' : '' },
 ])
 
-const fontSizeActions = computed<WriterAction[]>(() => [
-  ...fontSizes.map((size) => ({ name: size, value: size, className: props.state.fontSize === size ? 'is-active' : '' })),
-  { name: '默认字号', value: '' },
-])
-
-const lineHeightActions = computed<WriterAction[]>(() => [
-  ...lineHeights.map((value) => ({ name: value, value, className: props.state.lineHeight === value ? 'is-active' : '' })),
-  { name: '默认行高', value: '' },
-])
-
-const mediaActions: WriterAction[] = [
-  { name: '音频', value: 'audio' },
-  { name: '视频', value: 'video' },
+const insertActions: WriterAction[] = [
+  { name: '图片', value: 'image' },
   { name: '图片集', value: 'gallery' },
+  { name: '视频', value: 'video' },
+  { name: '音频', value: 'audio' },
   { name: '嵌入网页', value: 'embed' },
   { name: '上传附件', value: 'attachment' },
+  { name: '表格', value: 'table' },
+  { name: '分割线', value: 'horizontalRule' },
 ]
 
 const tableActions: WriterAction[] = [
@@ -273,16 +288,25 @@ function onAlignmentSelect(action: ActionSheetAction): void {
   emit('command', (action as WriterAction).value as EditorCommand)
 }
 
-function onFontSizeSelect(action: ActionSheetAction): void {
-  emit('font-size', String((action as WriterAction).value))
+function onInsertSelect(action: ActionSheetAction): void {
+  const value = String((action as WriterAction).value)
+  if (value === 'table') {
+    showTableInsert.value = true
+    return
+  }
+  emit('command', value as EditorCommand)
 }
 
-function onLineHeightSelect(action: ActionSheetAction): void {
-  emit('line-height', String((action as WriterAction).value))
+function chooseFontSize(size: string): void {
+  emit('font-size', size)
 }
 
-function onMediaSelect(action: ActionSheetAction): void {
-  emit('command', (action as WriterAction).value as EditorCommand)
+function chooseLineHeight(value: string): void {
+  emit('line-height', value)
+}
+
+function toggleScript(command: 'superscript' | 'subscript'): void {
+  emit('command', command)
 }
 
 function onTable(): void {
@@ -320,11 +344,19 @@ function chooseHighlight(color: string): void {
 
 <style scoped>
 .toolbar-button {
-  @apply flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30;
+  @apply flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 md:h-9 md:w-9 md:rounded-lg;
 }
 
 .toolbar-menu {
-  @apply w-auto min-w-11 flex-row gap-1 px-2;
+  @apply w-auto min-w-11 flex-row gap-1 px-2 md:min-w-9;
+}
+
+.style-chip {
+  @apply h-8 rounded-lg border border-zinc-200 px-3 text-xs text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-900;
+}
+
+.style-chip-active {
+  @apply border-zinc-900 bg-zinc-900 text-white hover:border-zinc-900 hover:text-white;
 }
 
 .table-tool {
