@@ -4,69 +4,87 @@
       v-if="visible"
       ref="root"
       class="bubble-bar"
+      :class="{ 'bubble-bar-mobile': isMobile }"
       :style="{ left: `${position.left}px`, top: `${position.top}px` }"
       role="toolbar"
       aria-label="选中内容属性"
     >
-      <!-- 图片等块级节点被选中时的属性操作 -->
-      <template v-if="nodeInfo">
-        <template v-if="nodeInfo.type === 'imageBlock'">
-          <button type="button" class="bubble-button bubble-wide" title="替换图片" @mousedown.prevent @click="replaceImage">替换</button>
-          <button type="button" class="bubble-button" title="图片尺寸" @mousedown.prevent @click="toggleMenu('size')">
-            {{ sizeLabel }}<ChevronDown :size="12" />
+      <div class="bubble-scroll no-scrollbar">
+        <!-- 媒体块被选中时：替换、尺寸、对齐、链接与删除 -->
+        <template v-if="mediaType">
+          <template v-if="mediaType === 'galleryBlock'">
+            <button type="button" class="bubble-button bubble-wide" title="从附件库添加图片" @mousedown.prevent @click="addGalleryImages">
+              <Images :size="16" /> 添加图片
+            </button>
+            <button type="button" class="bubble-button bubble-wide" title="图片集排版" @mousedown.prevent @click="toggleMenu('mediaMore')">
+              <LayoutGrid :size="15" /> 排版<ChevronDown :size="12" />
+            </button>
+          </template>
+          <template v-else>
+            <button v-if="canReplaceMedia" type="button" class="bubble-button bubble-wide" title="从附件库替换" @mousedown.prevent @click="replaceMedia">替换</button>
+            <button v-if="supportsSize" type="button" class="bubble-button" title="尺寸" @mousedown.prevent @click="toggleMenu('size')">
+              {{ sizeLabel }}<ChevronDown :size="12" />
+            </button>
+            <button type="button" class="bubble-button" title="对齐方式" @mousedown.prevent @click="toggleMenu('imageAlign')">
+              <component :is="imageAlignIcon" :size="16" /><ChevronDown :size="12" />
+            </button>
+            <span class="bubble-divider" />
+            <button type="button" class="bubble-button" :class="{ 'bubble-active': mediaLinkActive }" :title="linkLabel" @mousedown.prevent @click="openLinkMenu">
+              <Link2 :size="16" />
+            </button>
+            <button type="button" class="bubble-button bubble-wide" title="更多设置" @mousedown.prevent @click="toggleMenu('mediaMore')">
+              <SlidersHorizontal :size="15" /> 设置
+            </button>
+          </template>
+          <span class="bubble-divider" />
+          <button type="button" class="bubble-button bubble-danger" title="删除该内容块" @mousedown.prevent @click="removeNode"><Trash2 :size="16" /></button>
+        </template>
+
+        <!-- 其他块级节点被选中 -->
+        <template v-else-if="nodeInfo">
+          <button type="button" class="bubble-button bubble-danger" title="删除该内容块" @mousedown.prevent @click="removeNode"><Trash2 :size="16" /></button>
+        </template>
+
+        <!-- 表格单元格选区 -->
+        <template v-else-if="cellSelection">
+          <span class="bubble-label-text">表格</span>
+          <button type="button" class="bubble-button bubble-wide" :disabled="!canMerge" @mousedown.prevent @click="run(() => command('mergeCells'))"><Merge :size="16" /> 合并</button>
+          <button type="button" class="bubble-button bubble-wide" :disabled="!canSplit" @mousedown.prevent @click="run(() => command('splitCell'))"><Split :size="16" /> 拆分</button>
+          <span class="bubble-divider" />
+          <button type="button" class="bubble-button bubble-wide" @mousedown.prevent @click="run(() => command('deleteRow'))">删行</button>
+          <button type="button" class="bubble-button bubble-wide" @mousedown.prevent @click="run(() => command('deleteColumn'))">删列</button>
+          <button type="button" class="bubble-button bubble-danger" title="删除表格" @mousedown.prevent @click="run(() => command('deleteTable'))"><Trash2 :size="16" /></button>
+        </template>
+
+        <!-- 文本选区 -->
+        <template v-else>
+          <button type="button" class="bubble-button bubble-wide" title="段落格式" @mousedown.prevent @click="toggleMenu('type')">
+            {{ headingLabel }}<ChevronDown :size="12" />
           </button>
-          <button type="button" class="bubble-button" title="图片对齐" @mousedown.prevent @click="toggleMenu('imageAlign')">
-            <component :is="imageAlignIcon" :size="16" /><ChevronDown :size="12" />
+          <button type="button" class="bubble-button" title="对齐方式" @mousedown.prevent @click="toggleMenu('align')">
+            <component :is="alignmentIcon" :size="16" /><ChevronDown :size="12" />
           </button>
           <span class="bubble-divider" />
-          <button type="button" class="bubble-button" :class="{ 'bubble-active': Boolean(nodeInfo.attrs.href) }" title="图片跳转链接" @mousedown.prevent @click="openLinkMenu">
-            <Link2 :size="16" />
+
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.bold }" title="加粗" @mousedown.prevent @click="run(() => command('bold'))"><Bold :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.italic }" title="倾斜" @mousedown.prevent @click="run(() => command('italic'))"><Italic :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.underline }" title="下划线" @mousedown.prevent @click="run(() => command('underline'))"><Underline :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.strike }" title="删除线" @mousedown.prevent @click="run(() => command('strike'))"><Strikethrough :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.inlineCode }" title="行内代码" @mousedown.prevent @click="run(() => command('inlineCode'))"><Code :size="16" /></button>
+
+          <button type="button" class="bubble-button" title="字体颜色" @mousedown.prevent @click="toggleMenu('color')">
+            <Palette :size="16" /><span class="bubble-color-dot" :style="{ backgroundColor: state.color || '#18181b' }" />
           </button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.highlight }" title="高亮颜色" @mousedown.prevent @click="toggleMenu('highlight')"><Highlighter :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.superscript }" title="上标" @mousedown.prevent @click="run(() => command('superscript'))"><Superscript :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.subscript }" title="下标" @mousedown.prevent @click="run(() => command('subscript'))"><Subscript :size="16" /></button>
+          <span class="bubble-divider" />
+
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.link }" title="链接" @mousedown.prevent @click="openLinkMenu"><Link2 :size="16" /></button>
+          <button type="button" class="bubble-button" :class="{ 'bubble-active': state.quote }" title="引用" @mousedown.prevent @click="run(() => command('quote'))"><TextQuote :size="16" /></button>
+          <button type="button" class="bubble-button" title="清除格式" @mousedown.prevent @click="run(() => command('clear'))"><RemoveFormatting :size="16" /></button>
         </template>
-        <button type="button" class="bubble-button bubble-danger" title="删除该内容块" @mousedown.prevent @click="removeNode">
-          <Trash2 :size="16" />
-        </button>
-      </template>
-
-      <!-- 表格单元格选区 -->
-      <template v-else-if="cellSelection">
-        <span class="bubble-label-text">表格</span>
-        <button type="button" class="bubble-button bubble-wide" :disabled="!canMerge" @mousedown.prevent @click="run(() => command('mergeCells'))"><Merge :size="16" /> 合并</button>
-        <button type="button" class="bubble-button bubble-wide" :disabled="!canSplit" @mousedown.prevent @click="run(() => command('splitCell'))"><Split :size="16" /> 拆分</button>
-        <span class="bubble-divider" />
-        <button type="button" class="bubble-button bubble-wide" @mousedown.prevent @click="run(() => command('deleteRow'))">删行</button>
-        <button type="button" class="bubble-button bubble-wide" @mousedown.prevent @click="run(() => command('deleteColumn'))">删列</button>
-        <button type="button" class="bubble-button bubble-danger" title="删除表格" @mousedown.prevent @click="run(() => command('deleteTable'))"><Trash2 :size="16" /></button>
-      </template>
-
-      <!-- 文本选区 -->
-      <template v-else>
-        <button type="button" class="bubble-button bubble-wide" title="段落格式" @mousedown.prevent @click="toggleMenu('type')">
-          {{ headingLabel }}<ChevronDown :size="12" />
-        </button>
-        <button type="button" class="bubble-button" title="对齐方式" @mousedown.prevent @click="toggleMenu('align')">
-          <component :is="alignmentIcon" :size="16" /><ChevronDown :size="12" />
-        </button>
-        <span class="bubble-divider" />
-
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.bold }" title="加粗" @mousedown.prevent @click="run(() => command('bold'))"><Bold :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.italic }" title="倾斜" @mousedown.prevent @click="run(() => command('italic'))"><Italic :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.underline }" title="下划线" @mousedown.prevent @click="run(() => command('underline'))"><Underline :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.strike }" title="删除线" @mousedown.prevent @click="run(() => command('strike'))"><Strikethrough :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.inlineCode }" title="行内代码" @mousedown.prevent @click="run(() => command('inlineCode'))"><Code :size="16" /></button>
-
-        <button type="button" class="bubble-button" title="字体颜色" @mousedown.prevent @click="toggleMenu('color')">
-          <Palette :size="16" /><span class="bubble-color-dot" :style="{ backgroundColor: state.color || '#18181b' }" />
-        </button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.highlight }" title="高亮颜色" @mousedown.prevent @click="toggleMenu('highlight')"><Highlighter :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.superscript }" title="上标" @mousedown.prevent @click="run(() => command('superscript'))"><Superscript :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.subscript }" title="下标" @mousedown.prevent @click="run(() => command('subscript'))"><Subscript :size="16" /></button>
-        <span class="bubble-divider" />
-
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.link }" title="链接" @mousedown.prevent @click="openLinkMenu"><Link2 :size="16" /></button>
-        <button type="button" class="bubble-button" :class="{ 'bubble-active': state.quote }" title="引用" @mousedown.prevent @click="run(() => command('quote'))"><TextQuote :size="16" /></button>
-        <button type="button" class="bubble-button" title="清除格式" @mousedown.prevent @click="run(() => command('clear'))"><RemoveFormatting :size="16" /></button>
-      </template>
+      </div>
 
       <!-- 下拉面板 -->
       <div
@@ -96,13 +114,13 @@
         </template>
 
         <template v-else-if="menu === 'imageAlign'">
-          <button v-for="option in imageAlignOptions" :key="option.value" type="button" class="bubble-option" @mousedown.prevent @click="setImageAttr('align', option.value)">
+          <button v-for="option in imageAlignOptions" :key="option.value" type="button" class="bubble-option" @mousedown.prevent @click="chooseNodeOption('align', option.value)">
             <component :is="option.icon" :size="15" /> {{ option.label }}
           </button>
         </template>
 
         <template v-else-if="menu === 'size'">
-          <button v-for="option in sizeOptions" :key="option.value" type="button" class="bubble-option" :class="{ 'bubble-option-active': (nodeInfo?.attrs.size || 'large') === option.value }" @mousedown.prevent @click="setImageAttr('size', option.value)">
+          <button v-for="option in sizeOptions" :key="option.value" type="button" class="bubble-option" :class="{ 'bubble-option-active': (nodeInfo?.attrs.size || 'large') === option.value }" @mousedown.prevent @click="chooseNodeOption('size', option.value)">
             {{ option.label }}
           </button>
         </template>
@@ -124,7 +142,7 @@
         </template>
 
         <template v-else-if="menu === 'link'">
-          <p class="bubble-panel-title">{{ nodeInfo ? '图片跳转链接' : (state.link ? '编辑链接' : '插入链接') }}</p>
+          <p class="bubble-panel-title">{{ nodeInfo ? (mediaType === 'imageBlock' ? '图片跳转链接' : '媒体链接') : (state.link ? '编辑链接' : '插入链接') }}</p>
           <input
             ref="linkInput"
             v-model="linkHref"
@@ -134,13 +152,48 @@
             aria-label="链接地址"
             @keydown.enter.prevent="applyLink"
           />
-          <label class="bubble-checkbox">
+          <label v-if="!nodeInfo || mediaType === 'imageBlock'" class="bubble-checkbox">
             <input v-model="linkNewWindow" type="checkbox" /> 在新窗口中打开
           </label>
           <div class="bubble-panel-actions">
-            <button v-if="nodeInfo ? Boolean(nodeInfo.attrs.href) : state.link" type="button" class="bubble-link-remove" @mousedown.prevent @click="removeLink">移除</button>
+            <button v-if="nodeInfo ? mediaType === 'imageBlock' && Boolean(nodeInfo.attrs.href) : state.link" type="button" class="bubble-link-remove" @mousedown.prevent @click="removeLink">移除</button>
             <button type="button" class="bubble-link-apply" @mousedown.prevent @click="applyLink">完成</button>
           </div>
+        </template>
+
+        <template v-else-if="menu === 'mediaMore'">
+          <template v-if="mediaType === 'galleryBlock'">
+            <p class="bubble-panel-title">每行图片数</p>
+            <select class="bubble-select" :value="Number(nodeInfo?.attrs.groupSize) || 3" aria-label="每行图片数" @change="setNodeNumber('groupSize', $event, 1, 10)">
+              <option v-for="count in 10" :key="count" :value="count">{{ count }} 张</option>
+            </select>
+            <p class="bubble-panel-title">布局</p>
+            <select class="bubble-select" :value="String(nodeInfo?.attrs.layout || 'auto')" aria-label="图片集布局" @change="setNodeAttr('layout', inputValue($event))">
+              <option value="auto">自适应比例</option>
+              <option value="square">等比矩形</option>
+            </select>
+            <p class="bubble-panel-title">间距</p>
+            <input class="bubble-number" type="number" min="4" max="64" :value="Number(nodeInfo?.attrs.gap ?? 8)" aria-label="图片间距" @change="setNodeNumber('gap', $event, 4, 64)" />
+          </template>
+
+          <template v-else-if="mediaType === 'embedBlock'">
+            <p class="bubble-panel-title">嵌入高度（px）</p>
+            <input class="bubble-number" type="number" min="120" max="1200" :value="Number(nodeInfo?.attrs.height) || 480" aria-label="嵌入高度" @change="setNodeNumber('height', $event, 120, 1200)" />
+          </template>
+
+          <template v-else>
+            <p class="bubble-panel-title">{{ mediaType === 'imageBlock' ? '图片描述' : '媒体描述' }}</p>
+            <input class="bubble-link-input" :value="String(nodeInfo?.attrs.caption ?? '')" placeholder="留空则不显示" aria-label="媒体描述" @change="setNodeAttr('caption', inputValue($event))" />
+            <template v-if="mediaType === 'imageBlock'">
+              <p class="bubble-panel-title">alt 文本</p>
+              <input class="bubble-link-input" :value="String(nodeInfo?.attrs.alt ?? '')" placeholder="图片替代文本" aria-label="图片 alt 文本" @change="setNodeAttr('alt', inputValue($event))" />
+            </template>
+            <template v-if="mediaType === 'videoBlock' || mediaType === 'audioBlock'">
+              <label class="bubble-checkbox"><input type="checkbox" :checked="Boolean(nodeInfo?.attrs.autoplay)" @change="setNodeChecked('autoplay', $event)" /> 自动播放（静音）</label>
+              <label class="bubble-checkbox"><input type="checkbox" :checked="Boolean(nodeInfo?.attrs.loop)" @change="setNodeChecked('loop', $event)" /> 循环播放</label>
+              <label v-if="mediaType === 'videoBlock'" class="bubble-checkbox"><input type="checkbox" :checked="nodeInfo?.attrs.controls !== false" @change="setNodeChecked('controls', $event)" /> 显示控制面板</label>
+            </template>
+          </template>
         </template>
       </div>
     </div>
@@ -154,8 +207,8 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, Code, Highlighter,
-  Italic, Link2, Merge, Palette, RemoveFormatting, Split, Strikethrough, Subscript,
-  Superscript, TextQuote, Trash2, Underline,
+  Images, Italic, LayoutGrid, Link2, Merge, Palette, RemoveFormatting, SlidersHorizontal, Split,
+  Strikethrough, Subscript, Superscript, TextQuote, Trash2, Underline,
 } from 'lucide-vue-next'
 import { showToast } from 'vant'
 import type { EditorCommand, EditorToolbarState } from '../types'
@@ -163,11 +216,18 @@ import { normalizeLink } from '../lib/utils'
 
 const props = defineProps<{ editor: Editor; state: EditorToolbarState }>()
 
+const MEDIA_NODE_TYPES = new Set(['imageBlock', 'videoBlock', 'audioBlock', 'embedBlock', 'galleryBlock'])
+const REPLACEABLE_TYPES = new Set(['imageBlock', 'videoBlock', 'audioBlock'])
+const SIZE_TYPES = new Set(['imageBlock', 'videoBlock', 'embedBlock'])
+/** 移动端底部常驻工具栏（52px）+ 外边距，浮动条固定在其上方。 */
+const MOBILE_BOTTOM_GAP = 68
+
 const root = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const linkInput = ref<HTMLInputElement | null>(null)
 const visible = ref(false)
-const menu = ref<'type' | 'align' | 'imageAlign' | 'size' | 'color' | 'highlight' | 'link' | null>(null)
+const isMobile = ref(false)
+const menu = ref<'type' | 'align' | 'imageAlign' | 'size' | 'color' | 'highlight' | 'link' | 'mediaMore' | null>(null)
 const nodeInfo = ref<{ type: string; pos: number; attrs: Record<string, unknown> } | null>(null)
 const cellSelection = ref(false)
 const canMerge = ref(false)
@@ -207,6 +267,16 @@ const sizeOptions = [
   { value: 'small', label: '小尺寸' },
 ]
 
+const mediaType = computed(() => (nodeInfo.value && MEDIA_NODE_TYPES.has(nodeInfo.value.type) ? nodeInfo.value.type : ''))
+const canReplaceMedia = computed(() => Boolean(mediaType.value) && REPLACEABLE_TYPES.has(mediaType.value))
+const supportsSize = computed(() => Boolean(mediaType.value) && SIZE_TYPES.has(mediaType.value))
+const mediaLinkActive = computed(() => {
+  if (!nodeInfo.value) return false
+  return mediaType.value === 'imageBlock'
+    ? Boolean(nodeInfo.value.attrs.href)
+    : Boolean(nodeInfo.value.attrs.src)
+})
+const linkLabel = computed(() => (mediaType.value === 'imageBlock' ? '图片跳转链接' : '媒体链接'))
 const headingLabel = computed(() => (props.state.heading ? `标题 ${props.state.heading}` : '正文'))
 const alignmentIcon = computed(() => {
   if (props.state.alignCenter) return AlignCenter
@@ -229,6 +299,7 @@ const sizeLabel = computed(() => {
 const menuWidth = computed(() => {
   if (menu.value === 'type') return 176
   if (menu.value === 'link') return 300
+  if (menu.value === 'mediaMore') return 240
   if (menu.value === 'color' || menu.value === 'highlight') return 220
   return 168
 })
@@ -254,12 +325,18 @@ function refresh(): void {
   const isNode = selection instanceof NodeSelection
   const isCell = selection instanceof CellSelection
   const expanded = selection.from !== selection.to
-  if (isCoarsePointer() || dismissed.value || (!isNode && !isCell && !expanded)) {
+  isMobile.value = isCoarsePointer()
+  const mediaSelected = isNode && MEDIA_NODE_TYPES.has(selection.node.type.name)
+  // 触摸设备只给媒体块弹出底部工具条，避免与系统选词菜单抢位置。
+  if (dismissed.value || (!isNode && !isCell && !expanded) || (isMobile.value && !mediaSelected)) {
     visible.value = false
     menu.value = null
     return
   }
   cellSelection.value = isCell
+  const nextType = isNode ? selection.node.type.name : ''
+  // 选区从某个节点切到文本（或另一类节点）时收起旧面板，避免面板内容与当前选中对象不符。
+  if (menu.value && nextType !== (nodeInfo.value?.type ?? '')) menu.value = null
   nodeInfo.value = isNode
     ? { type: selection.node.type.name, pos: selection.from, attrs: { ...selection.node.attrs } }
     : null
@@ -281,7 +358,8 @@ function refresh(): void {
     }
   }
   visible.value = true
-  nextTick(() => place(anchor))
+  if (isMobile.value && mediaSelected) nextTick(() => placeMobile())
+  else nextTick(() => place(anchor))
 }
 
 function fallbackAnchor(pos: number): { left: number; right: number; top: number; bottom: number } {
@@ -306,6 +384,19 @@ function place(anchor: { left: number; right: number; top: number; bottom: numbe
   if (menu.value) positionPanel()
 }
 
+/** 触摸设备把媒体块工具条固定在底部常驻工具栏上方，避免两排按钮重叠。 */
+function placeMobile(): void {
+  const vv = window.visualViewport
+  const height = root.value?.offsetHeight ?? 40
+  position.left = 8
+  position.top = Math.round(clamp(
+    (vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight) - height - MOBILE_BOTTOM_GAP,
+    8,
+    window.innerHeight - height - 8,
+  ))
+  if (menu.value) positionPanel()
+}
+
 function panelHeight(): number {
   switch (menu.value) {
     case 'type': return 248
@@ -313,6 +404,7 @@ function panelHeight(): number {
     case 'size': return 122
     case 'color': case 'highlight': return 112
     case 'link': return 178
+    case 'mediaMore': return 200
     default: return 140
   }
 }
@@ -339,11 +431,15 @@ function toggleMenu(next: typeof menu.value): void {
 
 function openLinkMenu(): void {
   menu.value = 'link'
-  const attrs = props.editor.getAttributes('link')
-  linkHref.value = nodeInfo.value ? String(nodeInfo.value.attrs.href ?? '') : String(attrs.href ?? '')
-  linkNewWindow.value = nodeInfo.value
-    ? (nodeInfo.value.attrs.hrefTarget ?? '_blank') !== '_self'
-    : attrs.target === '_blank'
+  if (nodeInfo.value) {
+    const isImage = mediaType.value === 'imageBlock'
+    linkHref.value = String((isImage ? nodeInfo.value.attrs.href : nodeInfo.value.attrs.src) ?? '')
+    linkNewWindow.value = isImage ? (nodeInfo.value.attrs.hrefTarget ?? '_blank') !== '_self' : false
+  } else {
+    const attrs = props.editor.getAttributes('link')
+    linkHref.value = String(attrs.href ?? '')
+    linkNewWindow.value = attrs.target === '_blank'
+  }
   nextTick(() => {
     positionPanel()
     linkInput.value?.focus()
@@ -400,12 +496,6 @@ function alignText(value: string): void {
   props.editor.chain().focus().setTextAlign(align).run()
 }
 
-function setImageAttr(key: 'size' | 'align', value: string): void {
-  closeMenu()
-  props.editor.chain().focus().updateAttributes('imageBlock', { [key]: value }).run()
-  if (nodeInfo.value) nodeInfo.value.attrs = { ...nodeInfo.value.attrs, [key]: value }
-}
-
 function applyColor(color: string): void {
   const isHighlight = menu.value === 'highlight'
   closeMenu()
@@ -418,10 +508,53 @@ function applyColor(color: string): void {
   else props.editor.chain().focus().unsetColor().run()
 }
 
-function replaceImage(): void {
-  if (!nodeInfo.value) return
+/** 触摸设备不主动 focus，避免收起属性面板时弹出系统键盘。 */
+function nodeChain() {
+  return isCoarsePointer() ? props.editor.chain() : props.editor.chain().focus()
+}
+
+function updateNodeAttrs(attrs: Record<string, unknown>): void {
+  const info = nodeInfo.value
+  if (!info) return
+  nodeChain().updateAttributes(info.type, attrs).run()
+  nodeInfo.value = { ...info, attrs: { ...info.attrs, ...attrs } }
+}
+
+function chooseNodeOption(key: string, value: string): void {
   closeMenu()
-  props.editor.storage.imageBlock.openLibrary(nodeInfo.value.pos)
+  updateNodeAttrs({ [key]: value })
+}
+
+function inputValue(event: Event): string {
+  return (event.target as HTMLInputElement).value
+}
+
+function setNodeAttr(key: string, value: string): void {
+  updateNodeAttrs({ [key]: value })
+}
+
+function setNodeChecked(key: string, event: Event): void {
+  updateNodeAttrs({ [key]: (event.target as HTMLInputElement).checked })
+}
+
+function setNodeNumber(key: string, event: Event, min: number, max: number): void {
+  const raw = Number((event.target as HTMLInputElement).value)
+  updateNodeAttrs({ [key]: Math.min(max, Math.max(min, Number.isNaN(raw) ? min : raw)) })
+}
+
+function replaceMedia(): void {
+  const info = nodeInfo.value
+  if (!info) return
+  closeMenu()
+  const storage = props.editor.storage[info.type] as { openLibrary?: (position: number) => void } | undefined
+  storage?.openLibrary?.(info.pos)
+}
+
+function addGalleryImages(): void {
+  const info = nodeInfo.value
+  if (!info) return
+  closeMenu()
+  props.editor.storage.galleryBlock.openLibrary(info.pos)
 }
 
 function removeNode(): void {
@@ -435,24 +568,29 @@ function applyLink(): void {
     showToast('请输入有效的链接地址')
     return
   }
+  if (nodeInfo.value) {
+    if (mediaType.value === 'imageBlock') {
+      updateNodeAttrs({
+        href,
+        hrefTarget: linkNewWindow.value ? '_blank' : '_self',
+      })
+    } else {
+      updateNodeAttrs({ src: href })
+    }
+    closeMenu()
+    return
+  }
   const target = linkNewWindow.value ? '_blank' : null
   const rel = linkNewWindow.value ? 'noopener noreferrer' : null
-  if (nodeInfo.value) {
-    props.editor.chain().focus().updateAttributes('imageBlock', {
-      href,
-      hrefTarget: linkNewWindow.value ? '_blank' : '_self',
-    }).run()
-  } else {
-    const chain = props.editor.chain().focus()
-    if (props.state.link) chain.extendMarkRange('link').setLink({ href, target, rel }).run()
-    else chain.setLink({ href, target, rel }).run()
-  }
+  const chain = props.editor.chain().focus()
+  if (props.state.link) chain.extendMarkRange('link').setLink({ href, target, rel }).run()
+  else chain.setLink({ href, target, rel }).run()
   closeMenu()
 }
 
 function removeLink(): void {
   if (nodeInfo.value) {
-    props.editor.chain().focus().updateAttributes('imageBlock', { href: '' }).run()
+    updateNodeAttrs({ href: '' })
   } else {
     props.editor.chain().focus().extendMarkRange('link').unsetLink().run()
   }
@@ -488,6 +626,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function onScrollOrResize(): void {
+  isMobile.value = isCoarsePointer()
   if (!visible.value) return
   refresh()
 }
@@ -508,6 +647,8 @@ onMounted(() => {
   document.addEventListener('keydown', onKeydown)
   document.addEventListener('scroll', onScrollOrResize, { capture: true, passive: true })
   window.addEventListener('resize', onScrollOrResize)
+  window.visualViewport?.addEventListener('resize', onScrollOrResize)
+  window.visualViewport?.addEventListener('scroll', onScrollOrResize)
 })
 
 onBeforeUnmount(() => {
@@ -519,6 +660,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   document.removeEventListener('scroll', onScrollOrResize, { capture: true })
   window.removeEventListener('resize', onScrollOrResize)
+  window.visualViewport?.removeEventListener('resize', onScrollOrResize)
+  window.visualViewport?.removeEventListener('scroll', onScrollOrResize)
 })
 </script>
 
@@ -527,9 +670,8 @@ onBeforeUnmount(() => {
   position: fixed;
   z-index: 65;
   display: flex;
+  max-width: calc(100vw - 16px);
   align-items: center;
-  gap: 1px;
-  padding: 3px;
   border: 1px solid #e4e4e7;
   border-radius: 11px;
   background: #fff;
@@ -537,10 +679,24 @@ onBeforeUnmount(() => {
   animation: bubble-in 120ms ease-out;
 }
 
+.bubble-bar-mobile {
+  width: calc(100vw - 16px);
+}
+
+.bubble-scroll {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 1px;
+  overflow-x: auto;
+  padding: 3px;
+}
+
 .bubble-button {
   display: flex;
   height: 30px;
   min-width: 30px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 2px;
@@ -588,6 +744,7 @@ onBeforeUnmount(() => {
   width: 1px;
   height: 18px;
   margin: 0 3px;
+  flex-shrink: 0;
   background: #e4e4e7;
 }
 
@@ -665,19 +822,24 @@ onBeforeUnmount(() => {
   border-radius: 6px;
 }
 
-.bubble-link-input {
+.bubble-link-input,
+.bubble-select,
+.bubble-number {
   width: calc(100% - 10px);
   height: 32px;
   margin: 0 5px;
   border: 1px solid #e4e4e7;
   border-radius: 7px;
   padding: 0 8px;
+  background: #fff;
   color: #27272a;
   font-size: 11px;
   outline: none;
 }
 
-.bubble-link-input:focus {
+.bubble-link-input:focus,
+.bubble-select:focus,
+.bubble-number:focus {
   border-color: #a1a1aa;
 }
 
@@ -720,7 +882,7 @@ onBeforeUnmount(() => {
 }
 
 @keyframes bubble-in {
-  from { opacity: 0; transform: translateY(4px) scale(0.98); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 </style>

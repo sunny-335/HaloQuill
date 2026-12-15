@@ -1,6 +1,6 @@
 {
   "name": "haloquill",
-  "version": "0.3.0-beta",
+  "version": "0.3.1-beta",
   "private": true,
   "description": "为 Halo 打造的一站式写作与发布工作台",
   "repository": {
