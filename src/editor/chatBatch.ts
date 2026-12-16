@@ -1,15 +1,24 @@
 /**
- * 聊天组件的批量粘贴解析。
+ * 聊天组件的批量编辑文本解析与回填。
  *
- * 支持三种行：
- *   人物：ID,昵称,头像链接,徽标（头像与徽标可省略，顺序尽量自动识别）
- *   消息：ID,自己(0/1),消息内容
- *   系统：sy,消息内容
+ * 推荐用分段写法（编辑器会按这个格式回填）：
+ *   # 人物
+ *   ID,昵称,头像链接,徽标
+ *   # 消息
+ *   ID,自己(0/1),消息内容
+ *   sy,系统消息
  *
- * 分隔符兼容中英文逗号、竖线、分号与制表符；空行、表头与注释行会被忽略。
- * 消息内容里的逗号不会被误切（只切前两段），人物行允许消息写在人物之前。
+ * 人物行支持省略非必要字段：
+ *   ID,昵称              -> 只有昵称
+ *   ID,昵称,徽标          -> 省略头像（非链接字段自动识别为徽标）
+ *   ID,昵称,,徽标         -> 显式留空头像
+ *
+ * 为兼容旧习惯，也可以不写分段标题：解析器会根据字段自动判断人物、消息和系统消息。
+ * 分隔符兼容中英文逗号、竖线、分号与制表符；空行、表头与注释行会被忽略，
+ * 消息内容里的分隔符不会被误切，带分隔符的昵称等字段可以用英文双引号包裹。
  */
 import type { ContentWidgetItemData } from './contentWidgetItems'
+import { isWidgetFlagOn } from './contentWidgetCatalog'
 
 export interface ChatBatchResult {
   items: ContentWidgetItemData[]
@@ -28,17 +37,22 @@ interface ChatProfile {
   badge: string
 }
 
+type ChatSection = 'auto' | 'character' | 'message' | 'system'
+
 type BatchRecord =
   | { kind: 'character'; line: number; profile: ChatProfile }
   | { kind: 'message'; line: number; id: string; self: boolean; content: string }
   | { kind: 'ambiguous'; line: number; id: string; text: string }
   | { kind: 'system'; line: number; content: string }
 
-const SEPARATOR_PATTERN = /\s*[,，|｜;；\t]\s*/
+const SEPARATOR_CHAR = /[,，|｜;；\t]/
 const SYSTEM_PATTERN = /^\s*[[【]?\s*(?:sy|sys|system|系统|系统消息)\s*[\]】]?\s*(?:[,，|｜;；:：\t]\s*|\s+|$)([\s\S]*)$/i
+const SYSTEM_PREFIX = /^\s*[[【]?\s*(?:sy|sys|system|系统|系统消息)\s*[\]】]?\s*[,，|｜;；:：\t]\s*/i
 const COMMENT_PATTERN = /^(?:#|\/\/|\/\*|<!--)/
 const TABLE_DIVIDER_PATTERN = /^[-|:,\s]{3,}$/
 const SECTION_PATTERN = /^(?:人物|角色|消息|对话|系统消息|系统)\s*[:：]?\s*$/
+const HASH_SECTION_PATTERN = /^#\s*(人物|角色|人物列表|消息|对话|聊天记录|系统消息|系统)\s*$/
+const COLON_SECTION_PATTERN = /^(人物|角色|人物列表|消息|对话|聊天记录|系统消息|系统)\s*[:：]\s*$/
 
 const HEADER_WORDS = new Set([
   'id', '编号', '标识', '人物', '角色', '昵称', '名称', '名字', 'name', 'nickname',
@@ -48,24 +62,44 @@ const HEADER_WORDS = new Set([
 
 const TRUTHY_FLAGS = new Set(['1', 'true', 'yes', 'y', '是', '自己', 'self', 'me', '我', '右边', '右'])
 const FALSY_FLAGS = new Set(['0', 'false', 'no', 'n', '否', '对方', 'other', 'left', '左', '左边', ''])
+const SYSTEM_KEYWORDS = /^(?:sy|sys|system|系统|系统消息)$/i
 
-/** 按分隔符切分，最多切出 limit 段，剩余内容原样保留（消息里的逗号不会被吃掉）。 */
+/** 按分隔符切分，最多切出 limit 段；引号内的分隔符不切分，消息内容里的逗号也不会被吃掉。 */
 function splitLine(line: string, limit: number): string[] {
   const fields: string[] = []
-  let rest = line
-  while (fields.length < limit - 1) {
-    const match = SEPARATOR_PATTERN.exec(rest)
-    if (!match) break
-    fields.push(rest.slice(0, match.index))
-    rest = rest.slice(match.index + match[0].length)
+  let current = ''
+  let quoted = false
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index]
+    if (char === '"') {
+      if (quoted && line[index + 1] === '"') {
+        current += '"'
+        index += 1
+        continue
+      }
+      quoted = !quoted
+      current += char
+      continue
+    }
+    if (!quoted && fields.length < limit - 1 && SEPARATOR_CHAR.test(char)) {
+      fields.push(current.trim())
+      current = ''
+      continue
+    }
+    current += char
   }
-  fields.push(rest)
-  return fields.map((field) => field.trim())
+
+  fields.push(current.trim())
+  return fields
 }
 
-/** 去掉占位符常用的方括号 / 圆括号，方便直接粘贴文档里的示例格式。 */
+/** 去掉占位符常用的方括号 / 圆括号，并还原用双引号包裹的字段。 */
 function cleanField(value: string): string {
   const trimmed = value.trim()
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/""/g, '"').trim()
+  }
   const match = /^[[【(（]\s*(.*?)\s*[\]】)）]$/.exec(trimmed)
   return match ? match[1].trim() : trimmed
 }
@@ -86,6 +120,15 @@ function isHeaderLine(fields: string[]): boolean {
     .map((field) => cleanField(field).toLowerCase())
     .filter((field) => HEADER_WORDS.has(field)).length
   return hits >= 2
+}
+
+function sectionOf(line: string): ChatSection | null {
+  const match = HASH_SECTION_PATTERN.exec(line) ?? COLON_SECTION_PATTERN.exec(line)
+  if (!match) return null
+  const keyword = match[1]
+  if (['人物', '角色', '人物列表'].includes(keyword)) return 'character'
+  if (['消息', '对话', '聊天记录'].includes(keyword)) return 'message'
+  return 'system'
 }
 
 /** 人物行：ID 后面最多三个字段，URL 视为头像，剩下的按昵称、徽标顺序识别。 */
@@ -127,6 +170,22 @@ function parseMessage(line: number, fields: string[]): BatchRecord | null {
   return null
 }
 
+/** 消息分段内的行：自己标记可以省略，内容里的分隔符全部保留。 */
+function parseSectionMessage(line: number, raw: string): BatchRecord | null {
+  const fields = splitLine(raw, 2)
+  const id = cleanField(fields[0] ?? '')
+  if (!id) return null
+  const rest = fields[1] ?? ''
+  const flagMatch = /^([^,，|｜;；\t]+)\s*[,，|｜;；\t]\s*([\s\S]*)$/.exec(rest)
+  if (flagMatch) {
+    const self = parseSelfFlag(flagMatch[1])
+    if (self !== null) {
+      return { kind: 'message', line, id, self, content: flagMatch[2].trim() }
+    }
+  }
+  return { kind: 'message', line, id, self: false, content: rest.trim() }
+}
+
 function keyOf(value: string): string {
   return value.trim().toLowerCase()
 }
@@ -153,13 +212,30 @@ export function parseChatBatch(text: string): ChatBatchResult {
   const warnings: string[] = []
   const records: BatchRecord[] = []
   let skipped = 0
+  let section: ChatSection = 'auto'
 
   const lines = (text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n')
   lines.forEach((raw, index) => {
     const lineNumber = index + 1
     const line = raw.trim()
     if (!line) return
+
+    const nextSection = sectionOf(line)
+    if (nextSection) {
+      section = nextSection
+      return
+    }
     if (COMMENT_PATTERN.test(line) || TABLE_DIVIDER_PATTERN.test(line) || SECTION_PATTERN.test(line)) return
+
+    if (section === 'system') {
+      const content = line.replace(SYSTEM_PREFIX, '').trim()
+      if (!content) {
+        warnings.push(`第 ${lineNumber} 行：系统消息内容为空，已跳过`)
+        return
+      }
+      records.push({ kind: 'system', line: lineNumber, content })
+      return
+    }
 
     const system = SYSTEM_PATTERN.exec(line)
     if (system) {
@@ -169,6 +245,26 @@ export function parseChatBatch(text: string): ChatBatchResult {
         return
       }
       records.push({ kind: 'system', line: lineNumber, content })
+      return
+    }
+
+    if (section === 'character') {
+      const profile = parseCharacter(splitLine(line, 4))
+      if (!profile) {
+        warnings.push(`第 ${lineNumber} 行：缺少人物 ID，已跳过`)
+        return
+      }
+      records.push({ kind: 'character', line: lineNumber, profile })
+      return
+    }
+
+    if (section === 'message') {
+      const message = parseSectionMessage(lineNumber, line)
+      if (!message) {
+        warnings.push(`第 ${lineNumber} 行：缺少消息 ID，已跳过`)
+        return
+      }
+      records.push(message)
       return
     }
 
@@ -277,4 +373,75 @@ export function parseChatBatch(text: string): ChatBatchResult {
   ).size
 
   return { items, characters: characterCount, messages, systemMessages, warnings, skipped }
+}
+
+/** 把现有聊天项回填成可编辑文本，确认后由 parseChatBatch 整体替换。 */
+export function formatChatBatch(items: ContentWidgetItemData[]): string {
+  const profiles = new Map<string, ChatProfile>()
+
+  for (const item of items) {
+    if (isWidgetFlagOn(item.attrs.system)) continue
+    const name = (item.attrs.name ?? '').trim()
+    if (!name) continue
+    const key = keyOf(name)
+    const existing = profiles.get(key)
+    if (existing) {
+      if (!existing.avatar && item.attrs.avatar) existing.avatar = item.attrs.avatar.trim()
+      if (!existing.badge && item.attrs.badge) existing.badge = item.attrs.badge.trim()
+      continue
+    }
+    profiles.set(key, {
+      id: name,
+      name,
+      avatar: (item.attrs.avatar ?? '').trim(),
+      badge: (item.attrs.badge ?? '').trim(),
+    })
+  }
+
+  const lines: string[] = []
+  if (profiles.size) {
+    lines.push('# 人物')
+    for (const profile of profiles.values()) lines.push(formatProfile(profile))
+    lines.push('')
+  }
+  lines.push('# 消息')
+  for (const item of items) {
+    if (isWidgetFlagOn(item.attrs.system)) {
+      lines.push(`sy,${formatContent(item.html)}`)
+      continue
+    }
+    const name = (item.attrs.name ?? '').trim() || '访客'
+    const self = isWidgetFlagOn(item.attrs.self) ? 1 : 0
+    lines.push(`${formatField(name)},${self},${formatContent(item.html)}`)
+  }
+  return lines.join('\n')
+}
+
+function formatProfile(profile: ChatProfile): string {
+  const fields = [formatField(profile.id || profile.name), formatField(profile.name || profile.id)]
+  if (profile.avatar) {
+    fields.push(formatField(profile.avatar))
+    if (profile.badge) fields.push(formatField(profile.badge))
+  } else if (profile.badge) {
+    fields.push('', formatField(profile.badge))
+  }
+  return fields.join(',')
+}
+
+/** 需要保留分隔符、引号或外层括号时用双引号包裹，避免回填后无法解析。 */
+function formatField(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const needsQuote = SEPARATOR_CHAR.test(trimmed)
+    || trimmed.includes('"')
+    || SYSTEM_KEYWORDS.test(trimmed)
+    || /^[[【(（].*[\]】)）]$/.test(trimmed)
+    || COMMENT_PATTERN.test(trimmed)
+    || TABLE_DIVIDER_PATTERN.test(trimmed)
+  return needsQuote ? `"${trimmed.replace(/"/g, '""')}"` : trimmed
+}
+
+/** 文本行不能包含换行，聊天内容里的换行折叠为空格。 */
+function formatContent(value: string): string {
+  return (value ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ').trim()
 }

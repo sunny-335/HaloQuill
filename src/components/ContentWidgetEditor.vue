@@ -52,31 +52,31 @@
               <p class="text-xs font-medium text-zinc-500">逐项编辑</p>
               <div class="flex items-center gap-2">
                 <span class="shrink-0 text-[11px] text-zinc-400">共 {{ draftItems.length }} 项</span>
-                <button v-if="isChatWidget" type="button" class="batch-toggle" @click="batchOpen = !batchOpen">
-                  <ClipboardPaste :size="13" />批量添加
+                <button v-if="isChatWidget" type="button" class="batch-toggle" @click="toggleBatch">
+                  <Pencil :size="13" />批量编辑
                 </button>
               </div>
             </div>
 
             <div v-if="batchOpen && isChatWidget" class="batch-panel">
               <p class="batch-guide">
-                人物行：<code>ID,昵称,头像链接,徽标</code><br />
-                消息行：<code>ID,自己(0/1),消息内容</code><br />
-                系统消息：<code>sy,消息内容</code><br />
-                支持逗号、竖线、分号或制表符分隔，空行、表头与注释会自动忽略。
+                当前人物和消息已回填到下方，确认后整体替换列表。<br />
+                人物行：<code>ID,昵称,头像,徽标</code>，可省略非必要项：<code>ID,昵称</code>、<code>ID,昵称,徽标</code>、<code>ID,昵称,,徽标</code><br />
+                消息行：<code>ID,自己(0/1),消息内容</code>；系统消息：<code>sy,内容</code><br />
+                分段标题 <code># 人物</code> / <code># 消息</code> 可以省略；分隔符支持逗号、竖线、分号或制表符。
               </p>
               <textarea
                 v-model="batchText"
-                rows="6"
+                rows="9"
                 spellcheck="false"
-                class="dialog-input min-h-[120px] resize-y py-2 font-mono text-xs"
-                placeholder="小明,小明,https://example.com/avatar.png,作者&#10;小明,0,你好呀&#10;小明,1,欢迎使用文章组件&#10;sy,小明 加入了群聊"
+                class="dialog-input min-h-[160px] resize-y py-2 font-mono text-xs"
+                placeholder="# 人物&#10;xiaoming,小明,https://example.com/avatar.png,作者&#10;xiaohong,小红,,读者&#10;&#10;# 消息&#10;xiaoming,0,你好呀&#10;xiaoming,1,欢迎使用文章组件&#10;sy,小明 加入了群聊"
               />
               <div class="mt-2 flex items-center justify-between gap-2">
                 <p class="batch-summary">{{ batchSummary }}</p>
                 <div class="flex shrink-0 gap-2">
                   <button type="button" class="batch-clear" @click="batchText = ''">清空</button>
-                  <button type="button" class="batch-apply" :disabled="!batchResult.items.length" @click="applyBatch">添加到列表</button>
+                  <button type="button" class="batch-apply" :disabled="!batchResult.items.length" @click="applyBatch">应用到列表</button>
                 </div>
               </div>
               <ul v-if="batchResult.warnings.length" class="batch-warnings">
@@ -194,7 +194,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Pencil, Plus, Trash2, X } from 'lucide-vue-next'
 import { showFailToast, showSuccessToast } from 'vant'
 import {
   isWidgetFlagOn,
@@ -209,7 +209,7 @@ import {
   widgetItemTitle,
   type ContentWidgetItemData,
 } from '../editor/contentWidgetItems'
-import { parseChatBatch } from '../editor/chatBatch'
+import { formatChatBatch, parseChatBatch } from '../editor/chatBatch'
 
 const props = defineProps<{
   show: boolean
@@ -238,12 +238,12 @@ const listConfig = computed(() => props.definition?.list ?? null)
 const isChatWidget = computed(() => props.definition?.tag === 'xhhao-com-chat')
 const batchResult = computed(() => parseChatBatch(batchText.value))
 const batchSummary = computed(() => {
-  if (!batchText.value.trim()) return '粘贴后自动识别'
+  if (!batchText.value.trim()) return '可清空后重新输入，确认后会整体替换列表'
   const result = batchResult.value
   if (!result.items.length) return '没有识别到消息'
   return `识别到 ${result.characters} 位人物 · ${result.messages} 条消息${
     result.systemMessages ? `（系统 ${result.systemMessages} 条）` : ''
-  }`
+  }，将整体替换列表`
 })
 const syncAttribute = computed(() => listConfig.value?.syncAttribute?.attribute ?? '')
 const fieldNames = computed(() => new Set((props.definition?.fields ?? []).map((field) => field.name)))
@@ -315,14 +315,19 @@ function addItem(): void {
   draftItems.value.push(createWidgetItem(listConfig.value))
 }
 
+function toggleBatch(): void {
+  batchOpen.value = !batchOpen.value
+  if (batchOpen.value) batchText.value = formatChatBatch(draftItems.value)
+}
+
 function applyBatch(): void {
   const result = batchResult.value
   if (!result.items.length) {
-    showFailToast('没有识别到可添加的消息')
+    showFailToast('没有识别到可用的消息')
     return
   }
-  draftItems.value.push(...result.items)
-  showSuccessToast(`已添加 ${result.items.length} 条消息`)
+  draftItems.value = result.items
+  showSuccessToast(`已更新 ${result.items.length} 条消息`)
   batchText.value = ''
   batchOpen.value = false
 }
