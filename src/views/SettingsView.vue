@@ -30,6 +30,11 @@
             <template v-else-if="latestVersion">已是最新版本。</template>
             <template v-else>尚未检查更新。</template>
           </p>
+          <!-- 服务器上已是新构建、但页面还在跑旧构建时，直接刷新就能切过去，无需更新镜像 -->
+          <div v-if="appUpdate.available" class="mt-3 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2">
+            <span class="text-[11px] leading-4 text-zinc-500">检测到新的构建，可直接刷新页面切换到最新版本。</span>
+            <button type="button" class="secondary-button !h-8 shrink-0 !px-3" @click="applyAppUpdateNow">刷新应用</button>
+          </div>
         </section>
 
         <section class="settings-card">
@@ -167,6 +172,7 @@ import type { HaloStoragePolicy, LoadMode, ShortcutAction } from '../types'
 import { fetchStoragePolicies, testConnection } from '../lib/halo'
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS, shortcutFromEvent } from '../lib/shortcuts'
 import { fetchLatestVersion, isNewerVersion } from '../lib/update'
+import { appUpdateState, applyAppUpdateNow } from '../lib/appUpdate'
 import { isRunningAsPwa } from '../lib/pwaInstall'
 import PatDialog from '../components/PatDialog.vue'
 import UpdateGuide from '../components/UpdateGuide.vue'
@@ -181,6 +187,7 @@ const settings = useSettingsStore()
 const auth = useAuthStore()
 const theme = useThemeStore()
 const appVersion = __APP_VERSION__
+const appUpdate = appUpdateState
 // 推送依赖已安装应用的 Service Worker 与离线能力，普通浏览器标签页不显示该配置。
 const pwaMode = isRunningAsPwa()
 const themeOptions: { value: ThemeMode; label: string; icon: unknown }[] = [

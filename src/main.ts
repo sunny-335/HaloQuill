@@ -12,6 +12,7 @@ import './lib/pwaInstall'
 import { setupAppUpdate } from './lib/appUpdate'
 import './stores/theme'
 
-createApp(App).use(createPinia()).use(router).mount('#app')
-
+// 更新检查要在挂载前就绪：界面组件可能在 mounted 里主动确认构建号。
 setupAppUpdate()
+
+createApp(App).use(createPinia()).use(router).mount('#app')

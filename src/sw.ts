@@ -5,8 +5,9 @@
  * 以及页面可见时把推送转交给应用内提示、避免重复打扰。
  * 该文件只引入 webworker 类型，运行时仍编译为独立 sw.js，不影响应用主包。
  */
-import { precacheAndRoute, createHandlerBoundToURL } from 'workbox-precaching'
+import { precacheAndRoute, matchPrecache } from 'workbox-precaching'
 import { registerRoute, NavigationRoute } from 'workbox-routing'
+import { clientsClaim } from 'workbox-core'
 import { CacheFirst, NetworkOnly } from 'workbox-strategies'
 import { ExpirationPlugin } from 'workbox-expiration'
 import { CacheableResponsePlugin } from 'workbox-cacheable-response'
@@ -17,6 +18,10 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: PrecacheEntry[] 
 
 // 预缓存构建产物。
 precacheAndRoute(self.__WB_MANIFEST)
+
+// 新 SW 被页面唤醒（SKIP_WAITING）后立即接管现有页面，
+// 让 controllerchange 一定触发，页面只刷新一次；不接管则只能靠超时兜底刷新。
+clientsClaim()
 
 // API 始终走网络，不缓存，避免拿到过期的账号 / 评论数据。
 registerRoute(
@@ -36,11 +41,34 @@ registerRoute(
   }),
 )
 
-// SPA 导航回退到 index.html，排除 API 路径。
+// 离线时的页面兜底：优先用预缓存的 index.html。
+async function offlineIndex(): Promise<Response> {
+  const cached = await matchPrecache('index.html')
+  if (cached) return cached
+  return new Response('暂时无法连接到服务器', {
+    status: 503,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  })
+}
+
+/**
+ * SPA 导航优先走网络：部署新版本后即使 SW 还没更新，也能立刻拿到新的 index.html，
+ * 不会一直把旧构建的 HTML 从预缓存里返回给页面（这是「更新后还是旧版本」的主因）。
+ * 网络不可用时再回退到预缓存的 index.html，离线能力保持不变。
+ */
 registerRoute(
-  new NavigationRoute(createHandlerBoundToURL('index.html'), {
-    denylist: [/^\/halo-api\//, /^\/app-api\//],
-  }),
+  new NavigationRoute(
+    async ({ request }) => {
+      try {
+        const response = await fetch(request)
+        if (response.ok) return response
+        return (await matchPrecache('index.html')) ?? response
+      } catch {
+        return offlineIndex()
+      }
+    },
+    { denylist: [/^\/halo-api\//, /^\/app-api\//] },
+  ),
 )
 
 // 自动更新：客户端检测到新版本后发来 SKIP_WAITING，让新 SW 立即接管。

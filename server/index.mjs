@@ -1377,11 +1377,14 @@ function serveStatic(req, res, pathname) {
   }
   const relative = filePath.slice(distDir.length).replaceAll('\\', '/')
   const immutable = relative.startsWith('/assets/')
+  // 构建清单与 Service Worker 必须每次回源：前者用于判断是否有新部署，
+  // 后者决定浏览器能否发现新版本，任何一层缓存都会让更新检查失灵。
+  const noStore = relative === '/version.json' || relative === '/sw.js'
   securityHeaders(res)
   res.writeHead(200, {
     'Content-Type': MIME_TYPES[extname(filePath).toLowerCase()] ?? 'application/octet-stream',
     'Content-Length': stat.size,
-    'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : noStore ? 'no-store' : 'no-cache',
   })
   if (req.method === 'HEAD') {
     res.end()

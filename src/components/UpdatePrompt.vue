@@ -19,6 +19,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { fetchLatestVersion, isNewerVersion } from '../lib/update'
+import { appUpdateState, checkAppBuildUpdate } from '../lib/appUpdate'
 import UpdateGuide from './UpdateGuide.vue'
 
 /** 记录用户已忽略的版本号：同一版本只弹一次，后续版本会重新提示。 */
@@ -34,6 +35,10 @@ onMounted(async () => {
     const remote = await fetchLatestVersion()
     if (!isNewerVersion(remote.version, current)) return
     if (localStorage.getItem(DISMISS_KEY) === remote.version) return
+    // 自动更新正在把页面切到新构建时不再弹窗：刷新后版本号自然会对齐，
+    // 两个提示同时出现只会让用户以为更新没生效。
+    await checkAppBuildUpdate()
+    if (appUpdateState.available || appUpdateState.applying) return
     latest.value = remote.version
     show.value = true
   } catch {
