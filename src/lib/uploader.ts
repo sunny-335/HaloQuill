@@ -99,7 +99,9 @@ export async function uploadAttachment(
   try {
     const policyName = await resolvePolicyName(settings)
     const url = await runUpload(file, policyName, settings, onProgress)
-    return url.startsWith('/') ? `${normalizeSiteUrl(settings.siteUrl)}${url}` : url
+    // 以 // 开头的是协议相对地址（CDN 常见），不能拼站点域名。
+    const relative = url.startsWith('/') && !url.startsWith('//')
+    return relative ? `${normalizeSiteUrl(settings.siteUrl)}${url}` : url
   } finally {
     endUpload()
   }

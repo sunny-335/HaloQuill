@@ -44,7 +44,13 @@ export function excerpt(html: string, length = 90): string {
 }
 
 export function hasDraftContent(title: string, html: string): boolean {
-  return Boolean(title.trim() || plainText(html) || /<(?:img|video|audio|a|table|hr)\b|data-type=/i.test(html))
+  // 只有插件块（链接卡片、公式、文章组件）的草稿同样算有内容，
+  // 否则启动清理会把它当成空草稿删掉。
+  return Boolean(
+    title.trim()
+    || plainText(html)
+    || /<(?:img|video|audio|a|table|hr)\b|data-type=|math-inline|math-display|katex-inline|katex-block|hyperlink-card|hyperlink-inline-card|xhhao-com-/i.test(html),
+  )
 }
 
 export function normalizeSiteUrl(value: string): string {
@@ -54,7 +60,11 @@ export function normalizeSiteUrl(value: string): string {
 /** 宽松地把用户输入的链接补全为可用 URL；无法识别时返回空字符串。 */
 export function normalizeLink(value: string): string {
   const trimmed = value.trim()
-  if (/^(?:https?:\/\/|mailto:|tel:|\/|#)/i.test(trimmed)) return trimmed
+  if (/^(?:https?:\/\/|mailto:|tel:|\/|#)/i.test(trimmed)) {
+    // 只有协议、没有实际地址（如 https:// 或 mailto:）不是有效链接。
+    if (/^(?:https?:\/\/|mailto:|tel:)$/i.test(trimmed)) return ''
+    return trimmed
+  }
   if (/^[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(trimmed)) return `https://${trimmed}`
   return ''
 }

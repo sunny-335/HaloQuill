@@ -100,6 +100,35 @@
       </form>
     </van-popup>
 
+    <ContentWidgetPicker v-model:show="widgetPickerOpen" @select="startInsertWidget" />
+    <ContentWidgetEditor
+      v-model:show="widgetEditor.open"
+      :mode="widgetEditor.position === null ? 'insert' : 'edit'"
+      :definition="widgetEditor.definition"
+      :attrs="widgetEditor.attrs"
+      :html="widgetEditor.html"
+      @confirm="saveWidget"
+      @remove="removeWidget"
+    />
+    <FormulaDialog
+      v-model:show="formula.open"
+      :inline="formula.inline"
+      :content="formula.content"
+      :position="formula.position"
+      @save="saveFormula"
+      @remove="removeFormula"
+    />
+    <HyperlinkCardDialog
+      v-model:show="hyperlinkDialog.open"
+      :inline="hyperlinkDialog.inline"
+      :href="hyperlinkDialog.href"
+      :target="hyperlinkDialog.target"
+      :theme="hyperlinkDialog.theme"
+      :position="hyperlinkDialog.position"
+      @save="saveHyperlinkCard"
+      @remove="removeHyperlinkCard"
+    />
+
     <van-popup v-model:show="showAttachmentLibrary" position="right" class="writer-attachment-popup" teleport="body">
       <div class="flex h-full flex-col bg-white">
         <header class="flex h-16 shrink-0 items-center justify-between border-b border-zinc-100 px-4">
@@ -155,7 +184,7 @@ import TableHeader from '@tiptap/extension-table-header'
 import TableCell from '@tiptap/extension-table-cell'
 import TextAlign from '@tiptap/extension-text-align'
 import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
-import { CloudUpload, Settings2, X, ArrowLeft, Eye, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Type, ImagePlus as ImagePlusIcon, Images as ImagesIcon, Video as VideoIcon, Music as MusicIcon, Globe, Table2 as TableIcon, SquareCode, TextQuote, Minus, List, ListOrdered, ListChecks, Paperclip, Sparkles } from 'lucide-vue-next'
+import { CloudUpload, Settings2, X, ArrowLeft, Eye, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Type, ImagePlus as ImagePlusIcon, Images as ImagesIcon, Video as VideoIcon, Music as MusicIcon, Globe, Table2 as TableIcon, SquareCode, TextQuote, Minus, List, ListOrdered, ListChecks, Paperclip, Sparkles, Link2, Sigma, Blocks } from 'lucide-vue-next'
 // 附件库体积较大（含上传、预览、排序逻辑），按需异步加载，编辑器首屏不再为它付出解析成本。
 const AttachmentLibrary = defineAsyncComponent(() => import('../components/AttachmentLibrary.vue'))
 import EditorToolbar from '../components/EditorToolbar.vue'
@@ -169,6 +198,10 @@ import EditorContextMenu from '../components/EditorContextMenu.vue'
 import EditorBubbleToolbar from '../components/EditorBubbleToolbar.vue'
 import EditorOutline, { type OutlineItem } from '../components/EditorOutline.vue'
 import SearchReplacePanel from '../components/SearchReplacePanel.vue'
+import FormulaDialog from '../components/FormulaDialog.vue'
+import HyperlinkCardDialog from '../components/HyperlinkCardDialog.vue'
+import ContentWidgetPicker from '../components/ContentWidgetPicker.vue'
+import ContentWidgetEditor from '../components/ContentWidgetEditor.vue'
 import { SearchReplace } from '../editor/searchReplace'
 import { PasteImageUpload } from '../editor/pasteImageUpload'
 import { extendCellSelectionTo } from '../editor/tableSelection'
@@ -177,12 +210,17 @@ import { CodeBlock } from '../editor/codeBlock'
 import { AudioBlock, EmbedBlock, GalleryBlock, VideoBlock, measureAspectRatio } from '../editor/MediaBlocks'
 import type { GalleryImage } from '../editor/MediaBlocks'
 import { FontSize, LineHeight } from '../editor/typography'
+import { FormulaBlock, FormulaInline } from '../editor/math'
+import { HyperlinkCard, HyperlinkInlineCard } from '../editor/hyperlinkCards'
+import { ContentWidgetBlock, ContentWidgetInline } from '../editor/contentWidgets'
+import { findContentWidget, type ContentWidgetDefinition } from '../editor/contentWidgetCatalog'
 import type { Draft, EditorCommand, EditorToolbarState, HaloAttachment, HaloTaxonomy, PostSettingsValue } from '../types'
 import { useDraftStore } from '../stores/drafts'
 import { useSettingsStore } from '../stores/settings'
 import { buildPostPreviewUrl, fetchTaxonomies, createTaxonomy } from '../lib/halo'
 import { uploadAttachment } from '../lib/uploader'
 import { matchesShortcut, SHORTCUT_DEFINITIONS } from '../lib/shortcuts'
+import { withHeadingIds } from '../lib/headings'
 import { normalizeLink } from '../lib/utils'
 import { dialogConfirmColor } from '../stores/theme'
 import { flushAccountPush } from '../lib/accountSync'
@@ -266,6 +304,10 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'video', label: '视频', icon: VideoIcon, keywords: ['视频', 'shipin', 'sp', 'video'], run: () => runCommand('video') },
   { id: 'audio', label: '音频', icon: MusicIcon, keywords: ['音频', 'yinpin', 'yp', 'audio', 'music'], run: () => runCommand('audio') },
   { id: 'embed', label: '嵌入网页', icon: Globe, keywords: ['嵌入', '网页', 'qianru', 'embed', 'iframe', 'url'], run: () => runCommand('embed') },
+  { id: 'content-widget', label: '文章组件', icon: Blocks, keywords: ['组件', 'zujian', 'zj', 'widget', 'content', 'alert', '提示框', '标签页'], run: () => { widgetPickerOpen.value = true } },
+  { id: 'hyperlink-card', label: '链接卡片', icon: Link2, keywords: ['链接卡片', '卡片', 'linkcard', 'link', 'card', 'url'], run: () => openHyperlinkCardDialog(null, false) },
+  { id: 'formula-inline', label: '行内公式', icon: Sigma, keywords: ['公式', 'gongshi', 'gs', 'formula', 'katex', 'math', 'latex'], run: () => openFormulaDialog(null, true) },
+  { id: 'formula-block', label: '块级公式', icon: Sigma, keywords: ['公式', 'gongshi', 'gs', 'formula', 'katex', 'math', 'latex'], run: () => openFormulaDialog(null, false) },
   { id: 'table', label: '表格', icon: TableIcon, keywords: ['表格', 'biaoge', 'bg', 'table'], run: () => runCommand('table') },
   { id: 'code', label: '代码块', icon: SquareCode, keywords: ['代码', 'daima', 'dm', 'code', 'codeblock'], run: () => runCommand('codeBlock') },
   { id: 'quote', label: '引用', icon: TextQuote, keywords: ['引用', 'yinyong', 'yy', 'quote'], run: () => runCommand('quote') },
@@ -466,6 +508,12 @@ const editor = useEditor({
     VideoBlock,
     GalleryBlock,
     EmbedBlock,
+    FormulaInline,
+    FormulaBlock,
+    HyperlinkCard,
+    HyperlinkInlineCard,
+    ContentWidgetBlock,
+    ContentWidgetInline,
     SearchReplace,
     PasteImageUpload,
   ],
@@ -508,6 +556,12 @@ const editor = useEditor({
     instance.storage.galleryBlock.openLibrary = openGalleryLibrary
     instance.storage.audioBlock.openLibrary = (position: number) => openMediaLibrary(position, 'audio')
     instance.storage.videoBlock.openLibrary = (position: number) => openMediaLibrary(position, 'video')
+    instance.storage.formulaInline.openEditor = (position: number) => openFormulaDialog(position, true)
+    instance.storage.formulaBlock.openEditor = (position: number) => openFormulaDialog(position, false)
+    instance.storage.hyperlinkCard.openEditor = (position: number) => openHyperlinkCardDialog(position, false)
+    instance.storage.hyperlinkInlineCard.openEditor = (position: number) => openHyperlinkCardDialog(position, true)
+    instance.storage.contentWidgetBlock.openEditor = (position: number) => editContentWidget(position)
+    instance.storage.contentWidgetInline.openEditor = (position: number) => editContentWidget(position)
     updateEditorState(instance)
   },
   onTransaction: ({ editor: instance }) => updateEditorState(instance),
@@ -544,25 +598,6 @@ function scheduleSave(withSnapshot = true): void {
 function onDirty(): void {
   store.markDirty()
   scheduleSave(true)
-}
-
-/**
- * 给标题补上 id。Halo 的目录（TOC）依赖标题 id 生成锚点，
- * 缺少 id 时前台目录点不动，必须回到 Halo 编辑器新建标题才会补上。
- * 使用与 Halo 默认编辑器一致的 encodeURIComponent(标题文字) 编码，重复标题追加序号。
- */
-function withHeadingIds(html: string): string {
-  const used = new Map<string, number>()
-  return html.replace(/<(h[1-6])([^>]*)>([\s\S]*?)<\/\1>/gi, (match, tag: string, attrs: string, inner: string) => {
-    if (/\sid\s*=/i.test(attrs)) return match
-    const text = inner.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
-    if (!text) return match
-    const base = encodeURIComponent(text)
-    const count = used.get(base) ?? 0
-    used.set(base, count + 1)
-    const id = count ? `${base}-${count}` : base
-    return `<${tag} id="${id}"${attrs}>${inner}</${tag}>`
-  })
 }
 
 function loadDraft(record: Draft): void {
@@ -814,6 +849,22 @@ function runCommand(command: EditorCommand): void {
     toggleFormatPainter()
     return
   }
+  if (command === 'contentWidget') {
+    widgetPickerOpen.value = true
+    return
+  }
+  if (command === 'hyperlinkCard') {
+    openHyperlinkCardDialog(null, false)
+    return
+  }
+  if (command === 'formulaInline') {
+    openFormulaDialog(null, true)
+    return
+  }
+  if (command === 'formulaBlock') {
+    openFormulaDialog(null, false)
+    return
+  }
   const chain = editorChain()
   if (!chain) return
   switch (command) {
@@ -918,6 +969,119 @@ function openMediaLibrary(position: number, mode: 'audio' | 'video'): void {
   galleryTargetPosition = null
   librarySelectedUrls.value = []
   showAttachmentLibrary.value = true
+}
+
+/* ---------------- Halo 编辑器插件：公式、链接卡片与文章组件 ---------------- */
+
+const formula = reactive({ open: false, position: null as number | null, inline: true, content: '' })
+const hyperlinkDialog = reactive({
+  open: false,
+  position: null as number | null,
+  inline: false,
+  href: '',
+  target: '_blank',
+  theme: 'regular',
+})
+const widgetPickerOpen = ref(false)
+const widgetEditor = reactive({
+  open: false,
+  position: null as number | null,
+  definition: null as ContentWidgetDefinition | null,
+  attrs: {} as Record<string, string>,
+  html: '',
+})
+
+/** 直接按位置改节点属性：内联原子节点无法用 updateAttributes 定位。 */
+function updateNodeAt(position: number, type: string, attrs: Record<string, unknown>): void {
+  const instance = editor.value
+  const node = instance?.state.doc.nodeAt(position)
+  if (!instance || !node || node.type.name !== type) return
+  instance.view.dispatch(instance.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attrs }))
+}
+
+function deleteNodeAt(position: number): void {
+  const instance = editor.value
+  const node = instance?.state.doc.nodeAt(position)
+  if (!instance || !node) return
+  instance.view.dispatch(instance.state.tr.delete(position, position + node.nodeSize))
+}
+
+function openFormulaDialog(position: number | null, inline: boolean): void {
+  formula.position = position
+  formula.inline = inline
+  formula.content = position === null
+    ? ''
+    : String(editor.value?.state.doc.nodeAt(position)?.attrs.content ?? '')
+  formula.open = true
+}
+
+function saveFormula(content: string): void {
+  const type = formula.inline ? 'formulaInline' : 'formulaBlock'
+  if (formula.position === null) insertBlock(type, { content })
+  else updateNodeAt(formula.position, type, { content })
+}
+
+function removeFormula(): void {
+  if (formula.position !== null) deleteNodeAt(formula.position)
+}
+
+function openHyperlinkCardDialog(position: number | null, inline: boolean): void {
+  const node = position === null ? null : editor.value?.state.doc.nodeAt(position)
+  hyperlinkDialog.position = position
+  hyperlinkDialog.inline = inline
+  hyperlinkDialog.href = String(node?.attrs.href ?? '')
+  hyperlinkDialog.target = String(node?.attrs.target ?? '_blank')
+  hyperlinkDialog.theme = String(node?.attrs.theme ?? 'regular')
+  hyperlinkDialog.open = true
+}
+
+function saveHyperlinkCard(value: { href: string; target: string; theme: string }): void {
+  const type = hyperlinkDialog.inline ? 'hyperlinkInlineCard' : 'hyperlinkCard'
+  if (hyperlinkDialog.position === null) {
+    insertBlock(type, hyperlinkDialog.inline ? { href: value.href, target: value.target } : value)
+  } else {
+    updateNodeAt(hyperlinkDialog.position, type, hyperlinkDialog.inline
+      ? { href: value.href, target: value.target }
+      : value)
+  }
+}
+
+function removeHyperlinkCard(): void {
+  if (hyperlinkDialog.position !== null) deleteNodeAt(hyperlinkDialog.position)
+}
+
+function startInsertWidget(definition: ContentWidgetDefinition): void {
+  widgetPickerOpen.value = false
+  widgetEditor.position = null
+  widgetEditor.definition = definition
+  widgetEditor.attrs = { ...definition.attributes }
+  widgetEditor.html = definition.innerHTML ?? ''
+  widgetEditor.open = true
+}
+
+function editContentWidget(position: number): void {
+  const node = editor.value?.state.doc.nodeAt(position)
+  if (!node) return
+  const definition = findContentWidget(String(node.attrs.tag ?? ''))
+  if (!definition) return
+  widgetEditor.position = position
+  widgetEditor.definition = definition
+  widgetEditor.attrs = { ...((node.attrs.attrs ?? {}) as Record<string, string>) }
+  widgetEditor.html = String(node.attrs.html ?? '')
+  widgetEditor.open = true
+}
+
+function saveWidget(value: { attrs: Record<string, string>; html: string }): void {
+  const definition = widgetEditor.definition
+  if (!definition) return
+  const attrs = { tag: definition.tag, attrs: value.attrs, html: value.html }
+  const type = definition.kind === 'inline' ? 'contentWidgetInline' : 'contentWidgetBlock'
+  if (widgetEditor.position === null) insertBlock(type, attrs)
+  else updateNodeAt(widgetEditor.position, type, attrs)
+}
+
+function removeWidget(): void {
+  if (widgetEditor.position !== null) deleteNodeAt(widgetEditor.position)
 }
 
 function attachmentName(attachment: HaloAttachment): string {

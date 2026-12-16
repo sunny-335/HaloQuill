@@ -220,6 +220,7 @@ export type EditorCommand =
   | 'alignLeft' | 'alignCenter' | 'alignRight' | 'alignJustify'
   | 'image' | 'attachment' | 'audio' | 'video' | 'gallery' | 'embed' | 'table'
   | 'horizontalRule' | 'clear' | 'formatPainter' | 'undo' | 'redo'
+  | 'contentWidget' | 'hyperlinkCard' | 'formulaInline' | 'formulaBlock'
   | 'superscript' | 'subscript'
   | 'addRowBefore' | 'addRowAfter' | 'deleteRow'
   | 'addColumnBefore' | 'addColumnAfter' | 'deleteColumn' | 'deleteTable'

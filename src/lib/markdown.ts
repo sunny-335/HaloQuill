@@ -1,6 +1,7 @@
 import TurndownService from 'turndown'
 import { marked } from 'marked'
 import JSZip from 'jszip'
+import { CONTENT_WIDGETS } from '../editor/contentWidgetCatalog'
 
 const service = new TurndownService({
   headingStyle: 'atx',
@@ -10,7 +11,40 @@ const service = new TurndownService({
   hr: '---',
 })
 
-// 表格、嵌入内容在 Markdown 里没有原生表示：表格转 GFM 管道表格，媒体保留原始 HTML。
+/** 插件的自定义元素在 Markdown 里没有对应语法，原样保留标签才能导出后再导回。 */
+const PLUGIN_TAGS = [
+  'hyperlink-card',
+  'hyperlink-inline-card',
+  ...CONTENT_WIDGETS.map((widget) => widget.tag),
+]
+
+function mathLatex(node: HTMLElement): string {
+  return node.getAttribute('data-content')
+    ?? node.getAttribute('content')
+    ?? node.querySelector('annotation')?.textContent
+    ?? node.textContent
+    ?? ''
+}
+
+function isInlineMath(node: HTMLElement): boolean {
+  return node.hasAttribute('math-inline') || node.classList.contains('katex-inline')
+}
+
+function isBlockMath(node: HTMLElement): boolean {
+  return node.hasAttribute('math-display') || node.classList.contains('katex-block')
+}
+
+// 公式导出为 $…$ / $$…$$，避免把 KaTeX 生成的整段标记写进 Markdown。
+service.addRule('katex-block', {
+  filter: (node) => node.nodeName.toLowerCase() === 'div' && isBlockMath(node as HTMLElement),
+  replacement: (_content, node) => `\n\n$$\n${mathLatex(node as HTMLElement)}\n$$\n\n`,
+})
+service.addRule('katex-inline', {
+  filter: (node) => node.nodeName.toLowerCase() === 'span' && isInlineMath(node as HTMLElement),
+  replacement: (_content, node) => `$${mathLatex(node as HTMLElement)}$`,
+})
+
+// 表格、嵌入内容在 Markdown 里没有原生表示：表格转 GFM 管道表格，媒体与插件标签保留原始 HTML。
 service.addRule('gfm-table', {
   filter: 'table',
   replacement: (_content, node) => {
@@ -28,11 +62,29 @@ service.addRule('gfm-table', {
     return `\n\n${lines.join('\n')}\n\n`
   },
 })
-service.keep(['video', 'audio', 'iframe'])
+// Turndown 的类型只接受内置标签名，自定义元素在运行时同样按标签名保留。
+service.keep([...PLUGIN_TAGS, 'video', 'audio', 'iframe'] as unknown as Array<keyof HTMLElementTagNameMap>)
+
+/** 零宽字符：Turndown 会丢弃没有任何文字的元素，空标签需要它暂时「非空」。 */
+const EMPTY_PLACEHOLDER = '\u200b'
+const EMPTY_PLUGIN_PATTERN = new RegExp(
+  `<(${PLUGIN_TAGS.map((tag) => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(\\b[^>]*)>\\s*</\\1>`,
+  'gi',
+)
+
+/**
+ * 链接卡片、进度条这类组件没有内部文字，Turndown 会把整个标签当成空元素丢掉。
+ * 先在空标签里放一个零宽字符，导出后再移除，保证标签完整保留。
+ */
+function protectEmptyPluginTags(html: string): string {
+  return html.replace(EMPTY_PLUGIN_PATTERN, (_match, tag: string, attrs: string) => (
+    `<${tag}${attrs}>${EMPTY_PLACEHOLDER}</${tag}>`
+  ))
+}
 
 /** 把编辑器 HTML 转成 Markdown 文件内容（标题放在首行 H1）。 */
 export function draftToMarkdown(title: string, html: string): string {
-  const body = service.turndown(html || '').trim()
+  const body = service.turndown(protectEmptyPluginTags(html || '')).replace(/\u200b/g, '').trim()
   const heading = `# ${title.trim() || '无标题文章'}`
   return body ? `${heading}\n\n${body}\n` : `${heading}\n`
 }
