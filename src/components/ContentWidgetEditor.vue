@@ -48,9 +48,41 @@
           </div>
 
           <div v-if="listConfig && listMode" class="mt-4">
-            <div class="mb-2 flex items-center justify-between">
+            <div class="mb-2 flex items-center justify-between gap-2">
               <p class="text-xs font-medium text-zinc-500">逐项编辑</p>
-              <span class="text-[11px] text-zinc-400">共 {{ draftItems.length }} 项</span>
+              <div class="flex items-center gap-2">
+                <span class="shrink-0 text-[11px] text-zinc-400">共 {{ draftItems.length }} 项</span>
+                <button v-if="isChatWidget" type="button" class="batch-toggle" @click="batchOpen = !batchOpen">
+                  <ClipboardPaste :size="13" />批量添加
+                </button>
+              </div>
+            </div>
+
+            <div v-if="batchOpen && isChatWidget" class="batch-panel">
+              <p class="batch-guide">
+                人物行：<code>ID,昵称,头像链接,徽标</code><br />
+                消息行：<code>ID,自己(0/1),消息内容</code><br />
+                系统消息：<code>sy,消息内容</code><br />
+                支持逗号、竖线、分号或制表符分隔，空行、表头与注释会自动忽略。
+              </p>
+              <textarea
+                v-model="batchText"
+                rows="6"
+                spellcheck="false"
+                class="dialog-input min-h-[120px] resize-y py-2 font-mono text-xs"
+                placeholder="小明,小明,https://example.com/avatar.png,作者&#10;小明,0,你好呀&#10;小明,1,欢迎使用文章组件&#10;sy,小明 加入了群聊"
+              />
+              <div class="mt-2 flex items-center justify-between gap-2">
+                <p class="batch-summary">{{ batchSummary }}</p>
+                <div class="flex shrink-0 gap-2">
+                  <button type="button" class="batch-clear" @click="batchText = ''">清空</button>
+                  <button type="button" class="batch-apply" :disabled="!batchResult.items.length" @click="applyBatch">添加到列表</button>
+                </div>
+              </div>
+              <ul v-if="batchResult.warnings.length" class="batch-warnings">
+                <li v-for="warning in batchResult.warnings.slice(0, 3)" :key="warning">{{ warning }}</li>
+                <li v-if="batchResult.warnings.length > 3">另有 {{ batchResult.warnings.length - 3 }} 条提示</li>
+              </ul>
             </div>
 
             <p v-if="!draftItems.length" class="rounded-xl border border-dashed border-zinc-200 px-3 py-4 text-center text-[11px] text-zinc-400">
@@ -162,8 +194,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, ChevronUp, Plus, Trash2, X } from 'lucide-vue-next'
-import { showFailToast } from 'vant'
+import { ChevronDown, ChevronUp, ClipboardPaste, Plus, Trash2, X } from 'lucide-vue-next'
+import { showFailToast, showSuccessToast } from 'vant'
 import {
   isWidgetFlagOn,
   type ContentWidgetDefinition,
@@ -177,6 +209,7 @@ import {
   widgetItemTitle,
   type ContentWidgetItemData,
 } from '../editor/contentWidgetItems'
+import { parseChatBatch } from '../editor/chatBatch'
 
 const props = defineProps<{
   show: boolean
@@ -198,8 +231,20 @@ const draftItems = ref<ContentWidgetItemData[]>([])
 const listMode = ref(false)
 const extraName = ref('')
 const extraValue = ref('')
+const batchOpen = ref(false)
+const batchText = ref('')
 
 const listConfig = computed(() => props.definition?.list ?? null)
+const isChatWidget = computed(() => props.definition?.tag === 'xhhao-com-chat')
+const batchResult = computed(() => parseChatBatch(batchText.value))
+const batchSummary = computed(() => {
+  if (!batchText.value.trim()) return '粘贴后自动识别'
+  const result = batchResult.value
+  if (!result.items.length) return '没有识别到消息'
+  return `识别到 ${result.characters} 位人物 · ${result.messages} 条消息${
+    result.systemMessages ? `（系统 ${result.systemMessages} 条）` : ''
+  }`
+})
 const syncAttribute = computed(() => listConfig.value?.syncAttribute?.attribute ?? '')
 const fieldNames = computed(() => new Set((props.definition?.fields ?? []).map((field) => field.name)))
 const extras = computed(() => Object.keys(draftAttrs.value)
@@ -217,6 +262,8 @@ watch(() => props.show, (visible) => {
   draftHtml.value = props.html
   extraName.value = ''
   extraValue.value = ''
+  batchOpen.value = false
+  batchText.value = ''
 
   const config = listConfig.value
   if (!config) {
@@ -235,7 +282,7 @@ watch(() => props.show, (visible) => {
       else delete item.attrs[field.name]
     }
   }
-})
+}, { immediate: true })
 
 function selectOptions(field: ContentWidgetField): ContentWidgetOption[] {
   return optionsWithCurrent(field, draftAttrs.value[field.name] ?? '')
@@ -266,6 +313,18 @@ function setItemFlag(item: ContentWidgetItemData, name: string, value: boolean):
 function addItem(): void {
   if (!listConfig.value) return
   draftItems.value.push(createWidgetItem(listConfig.value))
+}
+
+function applyBatch(): void {
+  const result = batchResult.value
+  if (!result.items.length) {
+    showFailToast('没有识别到可添加的消息')
+    return
+  }
+  draftItems.value.push(...result.items)
+  showSuccessToast(`已添加 ${result.items.length} 条消息`)
+  batchText.value = ''
+  batchOpen.value = false
 }
 
 function removeItem(index: number): void {
@@ -380,5 +439,37 @@ function remove(): void {
 
 .add-item {
   @apply flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 text-xs font-medium text-zinc-500 transition hover:border-zinc-400 hover:text-zinc-900;
+}
+
+.batch-toggle {
+  @apply flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-900;
+}
+
+.batch-panel {
+  @apply mb-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3;
+}
+
+.batch-guide {
+  @apply mb-2 text-[11px] leading-relaxed text-zinc-400;
+}
+
+.batch-guide code {
+  @apply rounded bg-white px-1 py-0.5 text-[10px] text-zinc-600 ring-1 ring-zinc-200;
+}
+
+.batch-summary {
+  @apply min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-500;
+}
+
+.batch-clear {
+  @apply h-8 rounded-lg border border-zinc-200 bg-white px-2.5 text-[11px] font-medium text-zinc-500 transition hover:border-zinc-400 hover:text-zinc-900;
+}
+
+.batch-apply {
+  @apply h-8 rounded-lg bg-zinc-900 px-3 text-[11px] font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.batch-warnings {
+  @apply mt-2 space-y-0.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-700;
 }
 </style>

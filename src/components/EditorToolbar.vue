@@ -176,6 +176,7 @@ import {
 import ColorPalette from './ColorPalette.vue'
 import { CODE_LANGUAGES } from '../editor/codeBlock'
 import type { EditorCommand, EditorToolbarState } from '../types'
+import type { HaloPluginAvailability } from '../lib/haloPlugins'
 
 type WriterAction = ActionSheetAction & { value: string | number }
 
@@ -183,6 +184,8 @@ const props = defineProps<{
   state: EditorToolbarState
   uploading: boolean
   uploadProgress: number
+  /** 当前 Halo 已启用的插件；未传入时按全部可用处理。 */
+  plugins?: HaloPluginAvailability
 }>()
 
 const emit = defineEmits<{
@@ -251,20 +254,25 @@ const alignmentActions = computed<WriterAction[]>(() => [
   { name: '两端对齐', value: 'alignJustify', className: props.state.alignJustify ? 'is-active' : '' },
 ])
 
-const insertActions: WriterAction[] = [
-  { name: '图片', value: 'image' },
-  { name: '图片集', value: 'gallery' },
-  { name: '视频', value: 'video' },
-  { name: '音频', value: 'audio' },
-  { name: '嵌入网页', value: 'embed' },
-  { name: '链接卡片', value: 'hyperlinkCard' },
-  { name: '行内公式', value: 'formulaInline' },
-  { name: '块级公式', value: 'formulaBlock' },
-  { name: '文章组件', value: 'contentWidget' },
-  { name: '上传附件', value: 'attachment' },
-  { name: '表格', value: 'table' },
-  { name: '分割线', value: 'horizontalRule' },
-]
+const insertActions = computed<WriterAction[]>(() => {
+  const plugins = props.plugins ?? { contentWidgets: true, hyperlinkCard: true, kmath: true }
+  return [
+    { name: '图片', value: 'image' },
+    { name: '图片集', value: 'gallery' },
+    { name: '视频', value: 'video' },
+    { name: '音频', value: 'audio' },
+    { name: '嵌入网页', value: 'embed' },
+    ...(plugins.hyperlinkCard ? [{ name: '链接卡片', value: 'hyperlinkCard' }] : []),
+    ...(plugins.kmath ? [
+      { name: '行内公式', value: 'formulaInline' },
+      { name: '块级公式', value: 'formulaBlock' },
+    ] : []),
+    ...(plugins.contentWidgets ? [{ name: '文章组件', value: 'contentWidget' }] : []),
+    { name: '上传附件', value: 'attachment' },
+    { name: '表格', value: 'table' },
+    { name: '分割线', value: 'horizontalRule' },
+  ]
+})
 
 const tableActions: WriterAction[] = [
   { name: '在上方插入行', value: 'addRowBefore' },

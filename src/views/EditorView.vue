@@ -40,6 +40,7 @@
           :state="toolbarState"
           :uploading="uploading"
           :upload-progress="uploadProgress"
+          :plugins="pluginAvailability"
           @heading="setHeading"
           @command="runCommand"
           @font-size="setFontSize"
@@ -222,6 +223,7 @@ import { uploadAttachment } from '../lib/uploader'
 import { matchesShortcut, SHORTCUT_DEFINITIONS } from '../lib/shortcuts'
 import { withHeadingIds } from '../lib/headings'
 import { normalizeLink } from '../lib/utils'
+import { pluginAvailability, prepareHaloPlugins, type HaloPluginKey } from '../lib/haloPlugins'
 import { dialogConfirmColor } from '../stores/theme'
 import { flushAccountPush } from '../lib/accountSync'
 
@@ -229,6 +231,12 @@ const route = useRoute()
 const router = useRouter()
 const store = useDraftStore()
 const settings = useSettingsStore()
+// 登录态可能在页面挂载后才恢复，站点或令牌变化时都重新准备插件检测。
+watch(
+  () => [settings.config.siteUrl, settings.config.token] as const,
+  () => prepareHaloPlugins(settings.config),
+  { immediate: true },
+)
 const draft = computed(() => store.currentDraft)
 const scrollContainer = ref<HTMLElement>()
 const attachmentInput = ref<HTMLInputElement>()
@@ -304,7 +312,7 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'video', label: '视频', icon: VideoIcon, keywords: ['视频', 'shipin', 'sp', 'video'], run: () => runCommand('video') },
   { id: 'audio', label: '音频', icon: MusicIcon, keywords: ['音频', 'yinpin', 'yp', 'audio', 'music'], run: () => runCommand('audio') },
   { id: 'embed', label: '嵌入网页', icon: Globe, keywords: ['嵌入', '网页', 'qianru', 'embed', 'iframe', 'url'], run: () => runCommand('embed') },
-  { id: 'content-widget', label: '文章组件', icon: Blocks, keywords: ['组件', 'zujian', 'zj', 'widget', 'content', 'alert', '提示框', '标签页'], run: () => { widgetPickerOpen.value = true } },
+  { id: 'content-widget', label: '文章组件', icon: Blocks, keywords: ['组件', 'zujian', 'zj', 'widget', 'content', 'alert', '提示框', '标签页'], run: () => openWidgetPicker() },
   { id: 'hyperlink-card', label: '链接卡片', icon: Link2, keywords: ['链接卡片', '卡片', 'linkcard', 'link', 'card', 'url'], run: () => openHyperlinkCardDialog(null, false) },
   { id: 'formula-inline', label: '行内公式', icon: Sigma, keywords: ['公式', 'gongshi', 'gs', 'formula', 'katex', 'math', 'latex'], run: () => openFormulaDialog(null, true) },
   { id: 'formula-block', label: '块级公式', icon: Sigma, keywords: ['公式', 'gongshi', 'gs', 'formula', 'katex', 'math', 'latex'], run: () => openFormulaDialog(null, false) },
@@ -318,10 +326,24 @@ const SLASH_ITEMS: SlashItem[] = [
   { id: 'attachment', label: '附件', icon: Paperclip, keywords: ['附件', 'fujian', 'fj', 'file', 'attachment'], run: () => runCommand('attachment') },
 ]
 
+/** 斜杠菜单里依赖 Halo 插件的入口：对应插件未启用时直接隐藏。 */
+const SLASH_PLUGIN_KEYS: Record<string, HaloPluginKey> = {
+  'content-widget': 'contentWidgets',
+  'hyperlink-card': 'hyperlinkCard',
+  'formula-inline': 'kmath',
+  'formula-block': 'kmath',
+}
+
+const availableSlashItems = computed(() => SLASH_ITEMS.filter((item) => {
+  const key = SLASH_PLUGIN_KEYS[item.id]
+  return !key || pluginAvailability[key]
+}))
+
 const slashItems = computed<SlashItem[]>(() => {
   const query = slash.query.trim().toLowerCase()
-  if (!query) return SLASH_ITEMS
-  return SLASH_ITEMS.filter((item) => (
+  const items = availableSlashItems.value
+  if (!query) return items
+  return items.filter((item) => (
     item.label.toLowerCase().includes(query)
     || item.keywords.some((keyword) => keyword.includes(query))
   ))
@@ -819,6 +841,19 @@ function visibleViewportHeight(): number {
   return window.visualViewport?.height ?? window.innerHeight
 }
 
+const PLUGIN_LABELS: Record<HaloPluginKey, string> = {
+  contentWidgets: '文章组件',
+  hyperlinkCard: '超链接卡片',
+  kmath: 'KMath 公式',
+}
+
+/** 插入前的兜底检查：入口通常已经隐藏，这里防止快捷键或旧代码路径绕过。 */
+function pluginReady(key: HaloPluginKey): boolean {
+  if (pluginAvailability[key]) return true
+  showFailToast(`当前 Halo 站点未启用${PLUGIN_LABELS[key]}插件`)
+  return false
+}
+
 function runCommand(command: EditorCommand): void {
   if (command === 'search') {
     showSearch.value = true
@@ -850,7 +885,7 @@ function runCommand(command: EditorCommand): void {
     return
   }
   if (command === 'contentWidget') {
-    widgetPickerOpen.value = true
+    openWidgetPicker()
     return
   }
   if (command === 'hyperlinkCard') {
@@ -983,6 +1018,11 @@ const hyperlinkDialog = reactive({
   theme: 'regular',
 })
 const widgetPickerOpen = ref(false)
+
+function openWidgetPicker(): void {
+  if (!pluginReady('contentWidgets')) return
+  widgetPickerOpen.value = true
+}
 const widgetEditor = reactive({
   open: false,
   position: null as number | null,
@@ -1007,6 +1047,7 @@ function deleteNodeAt(position: number): void {
 }
 
 function openFormulaDialog(position: number | null, inline: boolean): void {
+  if (position === null && !pluginReady('kmath')) return
   formula.position = position
   formula.inline = inline
   formula.content = position === null
@@ -1026,6 +1067,7 @@ function removeFormula(): void {
 }
 
 function openHyperlinkCardDialog(position: number | null, inline: boolean): void {
+  if (position === null && !pluginReady('hyperlinkCard')) return
   const node = position === null ? null : editor.value?.state.doc.nodeAt(position)
   hyperlinkDialog.position = position
   hyperlinkDialog.inline = inline

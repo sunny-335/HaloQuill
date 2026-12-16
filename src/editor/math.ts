@@ -1,7 +1,15 @@
-import { Node, nodeInputRule } from '@tiptap/core'
+import { InputRule, Node, nodeInputRule } from '@tiptap/core'
 import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import katex from 'katex'
 import FormulaNode from './FormulaNode.vue'
+import { pluginAvailability } from '../lib/haloPlugins'
+
+/** KMath 未启用时不再把 $...$ 自动转成公式节点，避免输出前台无法渲染的内容。 */
+function gateMathInputRule(rule: InputRule): InputRule {
+  const run = rule.handler
+  rule.handler = (props) => (pluginAvailability.kmath ? run(props) : null)
+  return rule
+}
 
 export interface MathStorage {
   openEditor: (position: number, inline: boolean) => void
@@ -79,11 +87,11 @@ export const FormulaInline = Node.create<Record<string, never>, MathStorage>({
   },
   addInputRules() {
     return [
-      nodeInputRule({
+      gateMathInputRule(nodeInputRule({
         find: /(?:^|\s)((?:\$)((?:[^$]+))(?:\$))$/,
         type: this.type,
         getAttributes: (match) => ({ content: match[2] }),
-      }),
+      })),
     ]
   },
 })
@@ -117,11 +125,11 @@ export const FormulaBlock = Node.create<Record<string, never>, MathStorage>({
   // 输入 $$E = mc^2$$ 后回车前自动转成块级公式，和 Halo 编辑器保持一致。
   addInputRules() {
     return [
-      nodeInputRule({
+      gateMathInputRule(nodeInputRule({
         find: /(?:^|\s)((?:\$\$)([^$]+)(?:\$\$))$/,
         type: this.type,
         getAttributes: (match) => ({ content: match[2] }),
-      }),
+      })),
     ]
   },
 })

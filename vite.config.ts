@@ -17,7 +17,8 @@ export default defineConfig({
       dts: 'src/components.d.ts',
     }),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 更新由 src/lib/appUpdate.ts 统一接管：检测到新版本后自动刷新页面。
+      registerType: 'prompt',
       injectRegister: null,
       includeAssets: ['favicon.svg', 'pwa-icon.svg'],
       // 改用自定义 SW：在资源缓存之外接管 Web Push 的系统通知与点击跳转。

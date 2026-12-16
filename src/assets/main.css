@@ -942,6 +942,15 @@ html.dark .item-action:hover { background-color: #26262b !important; color: #f4f
 html.dark .item-title { color: #c6c6cf !important; }
 html.dark .add-item { border-color: #3d3d46 !important; }
 html.dark .add-item:hover { background-color: #1f1f24 !important; border-color: #4a4a55 !important; color: #f4f4f5 !important; }
+
+/* 聊天组件批量粘贴面板 */
+html.dark .batch-panel { background-color: #1a1a1f !important; border-color: #2b2b32 !important; }
+html.dark .batch-toggle,
+html.dark .batch-clear { background-color: #1e1e23 !important; border-color: #2b2b32 !important; color: #c6c6cf !important; }
+html.dark .batch-toggle:hover,
+html.dark .batch-clear:hover { background-color: #26262b !important; border-color: #4a4a55 !important; color: #f4f4f5 !important; }
+html.dark .batch-guide code { background-color: #232328 !important; color: #b4b4bf !important; --tw-ring-color: #3a3a43 !important; }
+html.dark .batch-warnings { background-color: rgba(245, 158, 11, 0.14) !important; color: #fcd34d !important; }
 html.dark .toolbar-divider { background-color: #2b2b32 !important; }
 
 /* 基础类与 active/primary 类会同时挂在同一个元素上（如 class="tab-button" + :class="{'tab-active': …}"），
