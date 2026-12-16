@@ -4,7 +4,7 @@
  * 编辑器只在插件可用时展示对应入口（斜杠菜单、工具栏插入项等），
  * 避免插入前台无法渲染的内容。检测结果按站点缓存：
  * - 打开编辑器时先同步套用缓存，避免入口闪烁；
- * - 缓存超过 2 分钟时在后台重新检测；
+ * - 缓存超过 30 秒时在后台重新检测；
  * - 检测失败时保留缓存；没有缓存则维持「全部可用」的降级状态，
  *   让离线写作仍然能用，不会因为一次请求失败把功能全部藏起来。
  */
@@ -45,8 +45,8 @@ interface HaloPluginList {
 const CACHE_KEY = 'haloquill-halo-plugins-v1'
 /** 缓存最长保留 24 小时：检测失败时仍能用旧结果做降级。 */
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
-/** 两次后台检测的最小间隔，避免每次进入编辑器都打接口。 */
-const REVALIDATE_GAP_MS = 2 * 60 * 1000
+/** 两次后台检测的最小间隔，避免频繁请求插件列表，同时让刚启用的插件尽快出现。 */
+const REVALIDATE_GAP_MS = 30 * 1000
 
 const PLUGIN_ENDPOINTS = [
   '/apis/plugin.api.halo.run/v1alpha1/plugins',
