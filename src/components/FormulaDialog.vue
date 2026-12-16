@@ -19,7 +19,7 @@
         <span v-if="preview" v-html="preview" />
         <span v-else class="text-xs text-zinc-400">{{ draft.trim() ? '公式语法有误，请检查括号与命令' : '输入后这里会实时预览' }}</span>
       </div>
-      <p class="mt-2 text-[11px] text-zinc-400">支持 KaTeX 语法；在同一段落连续输入 $公式$ 也会自动转成行内公式。</p>
+      <p class="mt-2 text-[11px] text-zinc-400">支持 KaTeX 语法；同一段落输入 $公式$ 会自动转成行内公式，输入 $$公式$$ 会自动转成块级公式。</p>
       <div class="mt-5 flex gap-2">
         <button v-if="position !== null" type="button" class="h-11 rounded-xl border border-red-200 px-4 text-xs font-medium text-red-500" @click="remove">删除公式</button>
         <button type="submit" class="h-11 flex-1 rounded-xl bg-zinc-900 text-sm font-medium text-white">完成</button>

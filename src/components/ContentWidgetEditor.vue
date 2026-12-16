@@ -47,7 +47,73 @@
             </div>
           </div>
 
-          <div v-if="hasContent" class="mt-4">
+          <div v-if="listConfig && listMode" class="mt-4">
+            <div class="mb-2 flex items-center justify-between">
+              <p class="text-xs font-medium text-zinc-500">逐项编辑</p>
+              <span class="text-[11px] text-zinc-400">共 {{ draftItems.length }} 项</span>
+            </div>
+
+            <p v-if="!draftItems.length" class="rounded-xl border border-dashed border-zinc-200 px-3 py-4 text-center text-[11px] text-zinc-400">
+              还没有内容，点击下方按钮添加第一项。
+            </p>
+
+            <div v-for="(item, index) in draftItems" :key="index" class="item-card">
+              <div class="item-head">
+                <span class="item-index">第 {{ index + 1 }} 项</span>
+                <span class="item-title">{{ widgetItemTitle(item) || '未命名' }}</span>
+                <button type="button" class="item-action" :disabled="index === 0" aria-label="上移" @click="moveItem(index, -1)"><ChevronUp :size="15" /></button>
+                <button type="button" class="item-action" :disabled="index === draftItems.length - 1" aria-label="下移" @click="moveItem(index, 1)"><ChevronDown :size="15" /></button>
+                <button type="button" class="item-action item-remove" aria-label="删除这一项" @click="removeItem(index)"><Trash2 :size="15" /></button>
+              </div>
+
+              <div v-if="listConfig.fields.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div v-for="field in listConfig.fields" :key="field.name">
+                  <label class="mb-1 block text-[11px] text-zinc-400">{{ field.label }}</label>
+                  <select
+                    v-if="field.type === 'select'"
+                    v-model="item.attrs[field.name]"
+                    class="dialog-input h-9"
+                  >
+                    <option v-for="option in itemSelectOptions(field, item)" :key="option.value" :value="option.value">{{ option.label }}</option>
+                  </select>
+                  <label
+                    v-else-if="field.type === 'checkbox'"
+                    class="flex h-9 cursor-pointer items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3"
+                  >
+                    <span class="text-xs text-zinc-600">{{ field.label }}</span>
+                    <van-switch :model-value="isWidgetFlagOn(item.attrs[field.name])" size="18px" @update:model-value="(value: boolean) => setItemFlag(item, field.name, value)" />
+                  </label>
+                  <textarea
+                    v-else-if="field.type === 'textarea'"
+                    v-model="item.attrs[field.name]"
+                    rows="2"
+                    class="dialog-input min-h-[56px] resize-y py-2 text-sm"
+                    :placeholder="field.placeholder"
+                  />
+                  <input
+                    v-else
+                    v-model="item.attrs[field.name]"
+                    class="dialog-input h-9"
+                    :placeholder="field.placeholder"
+                  />
+                </div>
+              </div>
+
+              <div class="mt-2">
+                <label class="mb-1 block text-[11px] text-zinc-400">{{ listConfig.contentLabel ?? '内容' }}</label>
+                <textarea
+                  v-model="item.html"
+                  rows="2"
+                  class="dialog-input min-h-[60px] resize-y py-2 text-sm"
+                  :placeholder="listConfig.contentPlaceholder"
+                />
+              </div>
+            </div>
+
+            <button type="button" class="add-item" @click="addItem"><Plus :size="15" />添加一项</button>
+          </div>
+
+          <div v-if="hasContent && !(listConfig && listMode)" class="mt-4">
             <label class="mb-1.5 block text-xs font-medium text-zinc-500" for="widget-content">{{ definition.contentLabel ?? '内容' }}</label>
             <textarea
               id="widget-content"
@@ -96,7 +162,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Trash2, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Plus, Trash2, X } from 'lucide-vue-next'
 import { showFailToast } from 'vant'
 import {
   isWidgetFlagOn,
@@ -104,6 +170,13 @@ import {
   type ContentWidgetField,
   type ContentWidgetOption,
 } from '../editor/contentWidgetCatalog'
+import {
+  createWidgetItem,
+  parseWidgetItems,
+  serializeWidgetItems,
+  widgetItemTitle,
+  type ContentWidgetItemData,
+} from '../editor/contentWidgetItems'
 
 const props = defineProps<{
   show: boolean
@@ -121,11 +194,16 @@ const emit = defineEmits<{
 
 const draftAttrs = ref<Record<string, string>>({})
 const draftHtml = ref('')
+const draftItems = ref<ContentWidgetItemData[]>([])
+const listMode = ref(false)
 const extraName = ref('')
 const extraValue = ref('')
 
+const listConfig = computed(() => props.definition?.list ?? null)
+const syncAttribute = computed(() => listConfig.value?.syncAttribute?.attribute ?? '')
 const fieldNames = computed(() => new Set((props.definition?.fields ?? []).map((field) => field.name)))
-const extras = computed(() => Object.keys(draftAttrs.value).filter((name) => !fieldNames.value.has(name)))
+const extras = computed(() => Object.keys(draftAttrs.value)
+  .filter((name) => !fieldNames.value.has(name) && name !== syncAttribute.value))
 const hasContent = computed(() => Boolean(props.definition?.innerHTML !== undefined || draftHtml.value))
 const isHtmlContent = computed(() => Boolean(props.definition?.contentLabel?.includes('HTML')))
 
@@ -139,11 +217,36 @@ watch(() => props.show, (visible) => {
   draftHtml.value = props.html
   extraName.value = ''
   extraValue.value = ''
+
+  const config = listConfig.value
+  if (!config) {
+    listMode.value = false
+    draftItems.value = []
+    return
+  }
+  const parsed = parseWidgetItems(config, props.html, attrs)
+  // 旧内容不是标准子项结构时退回原始 HTML 编辑，避免保存时把内容写丢。
+  listMode.value = parsed.length > 0 || !(props.html ?? '').trim()
+  draftItems.value = parsed
+  for (const item of draftItems.value) {
+    for (const field of config.fields) {
+      if (field.type !== 'checkbox') continue
+      if (isWidgetFlagOn(item.attrs[field.name])) item.attrs[field.name] = 'true'
+      else delete item.attrs[field.name]
+    }
+  }
 })
 
 function selectOptions(field: ContentWidgetField): ContentWidgetOption[] {
+  return optionsWithCurrent(field, draftAttrs.value[field.name] ?? '')
+}
+
+function itemSelectOptions(field: ContentWidgetField, item: ContentWidgetItemData): ContentWidgetOption[] {
+  return optionsWithCurrent(field, item.attrs[field.name] ?? '')
+}
+
+function optionsWithCurrent(field: ContentWidgetField, current: string): ContentWidgetOption[] {
   const options = field.options ?? []
-  const current = draftAttrs.value[field.name] ?? ''
   if (current && !options.some((option) => option.value === current)) {
     return [{ value: current, label: `${current}（当前值）` }, ...options]
   }
@@ -153,6 +256,28 @@ function selectOptions(field: ContentWidgetField): ContentWidgetOption[] {
 function setFlag(name: string, value: boolean): void {
   if (value) draftAttrs.value[name] = 'true'
   else delete draftAttrs.value[name]
+}
+
+function setItemFlag(item: ContentWidgetItemData, name: string, value: boolean): void {
+  if (value) item.attrs[name] = 'true'
+  else delete item.attrs[name]
+}
+
+function addItem(): void {
+  if (!listConfig.value) return
+  draftItems.value.push(createWidgetItem(listConfig.value))
+}
+
+function removeItem(index: number): void {
+  draftItems.value.splice(index, 1)
+}
+
+function moveItem(index: number, offset: number): void {
+  const target = index + offset
+  if (target < 0 || target >= draftItems.value.length) return
+  const items = draftItems.value
+  const [item] = items.splice(index, 1)
+  items.splice(target, 0, item)
 }
 
 function removeAttribute(name: string): void {
@@ -180,13 +305,29 @@ function confirm(): void {
     showFailToast('请填写 BV 号或 AV 号')
     return
   }
+
+  const config = listConfig.value
+  const useList = Boolean(config) && listMode.value
+  if (config?.syncAttribute && useList && draftItems.value.some((item) => !(item.attrs[config.syncAttribute!.field] ?? '').trim())) {
+    showFailToast(`请填写每一项的${config.fields.find((field) => field.name === config.syncAttribute!.field)?.label ?? '名称'}`)
+    return
+  }
+
   // 原有属性原样保留；表单新增但留空的字段不写回，避免给组件凭空加上空属性。
   const attrs: Record<string, string> = {}
   for (const [name, value] of Object.entries(draftAttrs.value)) {
     if (value === '' && props.attrs[name] === undefined) continue
     attrs[name] = value
   }
-  emit('confirm', { attrs, html: draftHtml.value })
+
+  let html = draftHtml.value
+  if (config && useList) {
+    const serialized = serializeWidgetItems(config, draftItems.value)
+    html = serialized.html
+    Object.assign(attrs, serialized.attrs)
+  }
+
+  emit('confirm', { attrs, html })
   emit('update:show', false)
 }
 
@@ -211,5 +352,33 @@ function remove(): void {
 
 .dialog-remove {
   @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-400 transition hover:border-red-200 hover:text-red-500;
+}
+
+.item-card {
+  @apply mb-2 rounded-xl border border-zinc-200 bg-white p-3;
+}
+
+.item-head {
+  @apply mb-2 flex items-center gap-2;
+}
+
+.item-index {
+  @apply rounded-md bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-white;
+}
+
+.item-title {
+  @apply min-w-0 flex-1 truncate text-xs font-medium text-zinc-600;
+}
+
+.item-action {
+  @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-400 transition hover:border-zinc-400 hover:text-zinc-700 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.item-remove {
+  @apply hover:border-red-200 hover:text-red-500;
+}
+
+.add-item {
+  @apply flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 text-xs font-medium text-zinc-500 transition hover:border-zinc-400 hover:text-zinc-900;
 }
 </style>

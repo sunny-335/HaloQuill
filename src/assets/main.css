@@ -463,47 +463,124 @@ input.outline-none:focus-visible {
  * 组件里大量使用 Tailwind 工具类与 @apply 生成的具名类，
  * 这里按「表面色 / 文字色 / 边框色」统一映射到暗色方案，
  * 避免逐个组件改写模板。
+ *
+ * 色阶约定（由深到浅）：
+ *   页面 #0b0b0d → 卡片/面板 #17171a → 输入框 #1e1e23
+ *   → 悬停/选中 #26262b → 描边 #2b2b32 → 强调描边 #3d3d46
+ *
+ * 注意：@apply 生成的具名类（.stat-card、.secondary-button 等）在元素上
+ * 并没有 bg-white / text-zinc-600 这些类名，工具类映射命中不了，
+ * 必须在下面的「具名类」分组里单独列出；新增具名类时记得同步补一条。
  * ------------------------------------------------------------------ */
 html.dark {
+  /* Vant 主题变量 */
   --van-primary-color: #f4f4f5;
-  --van-text-color: #e4e4e7;
-  --van-text-color-2: #a1a1aa;
-  --van-text-color-3: #71717a;
-  --van-border-color: #2f2f36;
+  --van-text-color: #e6e6ec;
+  --van-text-color-2: #a3a3ad;
+  --van-text-color-3: #7e7e89;
+  --van-border-color: #2b2b32;
   --van-background: #0b0b0d;
   --van-background-2: #17171a;
+  --van-background-3: #1e1e23;
+  --van-active-color: #26262b;
+  --van-gray-1: #212126;
+  --van-gray-2: #26262b;
+  --van-gray-3: #2f2f36;
+  --van-gray-7: #a3a3ad;
   --van-button-primary-background: #f4f4f5;
   --van-button-primary-border-color: #f4f4f5;
   --van-button-primary-color: #18181b;
-  --van-button-default-background: #1f1f24;
-  --van-field-input-text-color: #e4e4e7;
-  --van-field-placeholder-text-color: #87878f;
+  --van-button-default-background: #1e1e23;
+  --van-button-default-border-color: #2b2b32;
+  --van-field-input-text-color: #e6e6ec;
+  --van-field-placeholder-text-color: #7e7e89;
   --van-popup-background: #17171a;
   --van-overlay-background: rgba(0, 0, 0, 0.7);
   --van-dialog-background: #17171a;
-  --van-dialog-has-title-message-text-color: #a1a1aa;
+  --van-dialog-has-title-message-text-color: #a3a3ad;
+  --van-toast-background: rgba(38, 38, 43, 0.94);
+  --van-empty-description-color: #8e8e99;
+  --van-action-sheet-cancel-padding-color: #0b0b0d;
+  --van-checkbox-checked-icon-color: #f4f4f5;
+  --van-checkbox-border-color: #4a4a55;
+  --van-checkbox-label-color: #e6e6ec;
+  --van-switch-background: rgba(255, 255, 255, 0.22);
+  --van-switch-on-background: #e8e8ec;
+  --van-switch-node-background: #18181b;
+  --van-skeleton-paragraph-background: #212126;
+  --van-skeleton-avatar-background: #212126;
+  /* 日期/时间选择器默认跟随 prefers-color-scheme 切换遮罩，
+     color-scheme: dark 不会触发它，这里显式给暗色遮罩。 */
+  --van-picker-background: #17171a;
+  --van-picker-mask-color:
+    linear-gradient(180deg, rgba(11, 11, 13, 0.92), rgba(11, 11, 13, 0.35)),
+    linear-gradient(0deg, rgba(11, 11, 13, 0.92), rgba(11, 11, 13, 0.35));
+  --van-picker-loading-mask-color: rgba(11, 11, 13, 0.9);
 }
 
 html.dark body {
   background: #0b0b0d;
-  color: #e4e4e7;
+  color: #e6e6ec;
 }
 
 html.dark input,
 html.dark select,
 html.dark textarea {
-  color: #e4e4e7;
+  color: #e6e6ec;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #87878f;
+  color: #7e7e89;
 }
 
-/* 表面色 */
+/* 浏览器自动填充会强制白底黑字，暗色下要拉回深色 */
+html.dark input:-webkit-autofill,
+html.dark input:-webkit-autofill:hover,
+html.dark input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #e6e6ec;
+  box-shadow: 0 0 0 1000px #1e1e23 inset;
+}
+
+html.dark select option {
+  background-color: #17171a;
+  color: #e6e6ec;
+}
+
+html.dark ::selection {
+  background: rgba(59, 130, 246, 0.35);
+  color: #f4f4f5;
+}
+
+/* 滚动条：系统默认的浅色滚动条在暗色底上非常刺眼 */
+html.dark {
+  scrollbar-width: thin;
+  scrollbar-color: #3f3f48 transparent;
+}
+html.dark ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html.dark ::-webkit-scrollbar-track,
+html.dark ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: #3f3f48;
+  background-clip: content-box;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: #51515c;
+}
+
+/* ---------- 表面色（工具类） ---------- */
 html.dark .bg-white,
 html.dark .bg-white\/95,
-html.dark .bg-white\/90 {
+html.dark .bg-white\/90,
+html.dark .bg-white\/85,
+html.dark .bg-white\/80 {
   background-color: #17171a !important;
 }
 
@@ -512,13 +589,25 @@ html.dark .bg-\[\#f7f7f8\] {
   background-color: #0b0b0d !important;
 }
 
-html.dark .bg-zinc-50 { background-color: #1b1b1f !important; }
+html.dark .bg-zinc-50 { background-color: #1a1a1f !important; }
+html.dark .bg-zinc-50\/80 { background-color: rgba(30, 30, 35, 0.8) !important; }
+html.dark .bg-zinc-50\/70 { background-color: rgba(30, 30, 35, 0.72) !important; }
+html.dark .bg-zinc-50\/60 { background-color: rgba(30, 30, 35, 0.64) !important; }
 html.dark .bg-zinc-100 { background-color: #212126 !important; }
-html.dark .bg-zinc-200 { background-color: #2a2a30 !important; }
-html.dark .bg-zinc-200\/60,
-html.dark .bg-zinc-200\/70 { background-color: #26262b !important; }
+html.dark .bg-zinc-100\/70 { background-color: rgba(33, 33, 38, 0.7) !important; }
+html.dark .bg-zinc-200 { background-color: #2b2b32 !important; }
+html.dark .bg-zinc-200\/60 { background-color: #2a2a30 !important; }
+html.dark .bg-zinc-200\/70 { background-color: #2f2f36 !important; }
+html.dark .bg-zinc-300 { background-color: #52525b !important; }
+/* 只用于上传进度条填充（轨道是 bg-zinc-200） */
+html.dark .bg-zinc-800 { background-color: #d4d4d8 !important; }
+
+/* 主按钮：暗色下反相为浅底深字，保持「视觉上最重」 */
 html.dark .bg-zinc-900,
-html.dark .bg-zinc-900.text-white { background-color: #f4f4f5 !important; color: #18181b !important; }
+html.dark .bg-zinc-900.text-white {
+  background-color: #f4f4f5 !important;
+  color: #18181b !important;
+}
 html.dark .bg-zinc-900 svg { color: #18181b !important; }
 
 /* RouterLink 的 active-class 带 ! 前缀，编译后是 \!text-zinc-900 这类独立选择器，
@@ -527,9 +616,11 @@ html.dark .\!bg-zinc-200\/70 { background-color: #2f2f36 !important; }
 html.dark .\!text-zinc-900 { color: #f4f4f5 !important; }
 html.dark .\!text-zinc-900 svg { color: #f4f4f5 !important; }
 html.dark .\!text-red-500 { color: #f87171 !important; }
+html.dark .\!border-zinc-900 { border-color: #f4f4f5 !important; }
 html.dark .bg-zinc-950\/95 { background-color: rgba(0, 0, 0, 0.95) !important; }
 
-/* 文字色：暗色下灰阶必须整体提亮，不能沿用浅色的「越浅越淡」梯度 */
+/* ---------- 文字色（工具类） ---------- */
+/* 暗色下灰阶必须整体提亮，不能沿用浅色的「越浅越淡」梯度 */
 html.dark .text-zinc-900 { color: #f4f4f5 !important; }
 html.dark .text-zinc-800 { color: #e8e8ec !important; }
 html.dark .text-zinc-700 { color: #d8d8de !important; }
@@ -538,100 +629,433 @@ html.dark .text-zinc-500 { color: #aeaeb9 !important; }
 html.dark .text-zinc-400 { color: #9c9ca7 !important; }
 html.dark .text-zinc-300 { color: #87878f !important; }
 
-/* 边框 */
+/* ---------- 边框 / 描边 ---------- */
+html.dark .border-zinc-50 { border-color: #1f1f24 !important; }
 html.dark .border-zinc-100 { border-color: #26262b !important; }
 html.dark .border-zinc-200,
 html.dark .border-zinc-200\/70,
-html.dark .border-zinc-200\/80,
-html.dark .border-zinc-300 { border-color: #2f2f36 !important; }
+html.dark .border-zinc-200\/80 { border-color: #2b2b32 !important; }
+/* 只在桌面端出现的写法（md: 前缀）没有不带前缀的同名类，需要单独覆盖 */
+html.dark .md\:border-zinc-200\/80 { border-color: #2b2b32 !important; }
+html.dark .border-zinc-300 { border-color: #3d3d46 !important; }
+html.dark .border-zinc-900 { border-color: #f4f4f5 !important; }
 
-/* 交互态 */
-html.dark .hover\:bg-zinc-100:hover { background-color: #26262b !important; }
-html.dark .hover\:bg-zinc-50:hover { background-color: #1f1f24 !important; }
-html.dark .hover\:bg-zinc-700:hover { background-color: #e4e4e7 !important; }
-html.dark .hover\:bg-zinc-50\/60:hover { background-color: #1f1f24 !important; }
+html.dark .ring-zinc-200 { --tw-ring-color: #3d3d46 !important; }
+html.dark .ring-zinc-900 { --tw-ring-color: #f4f4f5 !important; }
+
+/* ---------- 交互态 ---------- */
+html.dark .hover\:bg-zinc-50:hover,
+html.dark .hover\:bg-zinc-50\/60:hover,
+html.dark .hover\:bg-zinc-50\/70:hover { background-color: #1f1f24 !important; }
+html.dark .hover\:bg-zinc-100:hover,
+html.dark .active\:bg-zinc-100:active,
+html.dark .focus\:bg-zinc-100:focus { background-color: #26262b !important; }
+html.dark .hover\:bg-zinc-700:hover,
+html.dark .active\:bg-zinc-700:active { background-color: #e4e4e7 !important; }
+html.dark .hover\:bg-zinc-800:hover { background-color: #d0d0d6 !important; }
+html.dark .focus\:bg-white:focus { background-color: #17171a !important; }
+
 html.dark .hover\:border-zinc-300:hover,
-html.dark .hover\:border-zinc-400:hover { border-color: #3f3f46 !important; }
+html.dark .hover\:border-zinc-400:hover,
+html.dark .focus\:border-zinc-400:focus,
+html.dark .focus\:border-zinc-500:focus,
+html.dark .focus-within\:border-zinc-400:focus-within { border-color: #4a4a55 !important; }
+
+html.dark .bg-white\/20 { background-color: rgba(24, 24, 27, 0.1) !important; }
+html.dark .hover\:bg-red-50:hover { background-color: rgba(239, 68, 68, 0.16) !important; }
+html.dark .disabled\:text-zinc-400:disabled { color: #6b6b75 !important; }
+
+html.dark .hover\:text-zinc-500:hover { color: #b8b8c3 !important; }
+html.dark .hover\:text-zinc-600:hover { color: #cfcfd8 !important; }
+html.dark .hover\:text-zinc-700:hover,
+html.dark .hover\:text-zinc-800:hover { color: #e8e8ec !important; }
 html.dark .hover\:text-zinc-900:hover { color: #f4f4f5 !important; }
-html.dark .hover\:text-zinc-800:hover { color: #e4e4e7 !important; }
+html.dark .hover\:text-red-500:hover { color: #f87171 !important; }
+html.dark .hover\:text-rose-500:hover { color: #fb7185 !important; }
+html.dark .hover\:border-red-200:hover,
+html.dark .hover\:border-rose-200:hover { border-color: rgba(248, 113, 113, 0.45) !important; }
+html.dark .placeholder\:text-zinc-300::placeholder { color: #6b6b75 !important; }
 
-/* 语义色 */
+/* ---------- 语义色 ---------- */
 html.dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.14) !important; }
-html.dark .text-emerald-700 { color: #34d399 !important; }
 html.dark .bg-red-50 { background-color: rgba(239, 68, 68, 0.14) !important; }
-html.dark .text-red-500 { color: #f87171 !important; }
-html.dark .border-red-200 { border-color: #7f1d1d !important; }
-html.dark .text-amber-500 { color: #fbbf24 !important; }
+html.dark .bg-amber-50 { background-color: rgba(245, 158, 11, 0.14) !important; }
+html.dark .bg-blue-50 { background-color: rgba(59, 130, 246, 0.14) !important; }
+html.dark .bg-sky-50 { background-color: rgba(14, 165, 233, 0.14) !important; }
 
-/* 组件内 @apply 生成的具名类优先级更高，需要单独覆盖 */
+html.dark .text-emerald-600,
+html.dark .text-emerald-700 { color: #34d399 !important; }
+html.dark .text-emerald-800 { color: #6ee7b7 !important; }
+html.dark .text-amber-500,
+html.dark .text-amber-600,
+html.dark .text-amber-700 { color: #fbbf24 !important; }
+html.dark .text-amber-800 { color: #fcd34d !important; }
+html.dark .text-red-400,
+html.dark .text-red-500,
+html.dark .text-red-600 { color: #f87171 !important; }
+html.dark .text-rose-600 { color: #fb7185 !important; }
+html.dark .text-sky-500,
+html.dark .text-sky-600,
+html.dark .text-sky-700 { color: #38bdf8 !important; }
+html.dark .text-blue-700 { color: #60a5fa !important; }
+
+html.dark .border-red-200 { border-color: rgba(248, 113, 113, 0.4) !important; }
+html.dark .border-amber-200 { border-color: rgba(251, 191, 36, 0.4) !important; }
+html.dark .ring-red-200 { --tw-ring-color: rgba(248, 113, 113, 0.45) !important; }
+html.dark .ring-amber-200 { --tw-ring-color: rgba(251, 191, 36, 0.45) !important; }
+html.dark .ring-emerald-200 { --tw-ring-color: rgba(52, 211, 153, 0.45) !important; }
+html.dark .ring-sky-200 { --tw-ring-color: rgba(56, 189, 248, 0.45) !important; }
+html.dark .ring-blue-200 { --tw-ring-color: rgba(96, 165, 250, 0.45) !important; }
+
+/* ------------------------------------------------------------------
+ * 具名类（@apply 生成的组件样式）
+ * ------------------------------------------------------------------ */
+
+/* 卡片 / 面板 / 次级按钮：白底 + 描边 */
+html.dark .stat-card,
+html.dark .quick-card,
 html.dark .settings-card,
 html.dark .info-card,
+html.dark .action-card,
+html.dark .ai-float,
+html.dark .moment-menu,
+html.dark .moment-tool,
+html.dark .attachment-button,
+html.dark .dialog-secondary,
+html.dark .secondary-action,
 html.dark .secondary-button,
+html.dark .gallery-action,
+html.dark .image-action,
+html.dark .media-action,
+html.dark .mini-button,
+html.dark .model-chip,
+html.dark .model-select,
+html.dark .code-language-select,
+html.dark .select-input,
+html.dark .search-input,
+html.dark .theme-option,
+html.dark .widget-edit,
+html.dark .widget-option,
+html.dark .table-add {
+  background-color: #17171a !important;
+  border-color: #2b2b32 !important;
+}
+
+/* 输入框 / 浅灰填充块 */
+html.dark .dialog-input,
+html.dark .text-input,
+html.dark .settings-input,
+html.dark .time-field,
+html.dark .masked-token,
+html.dark .result-box,
+html.dark .toggle-row,
+html.dark .widget-shell,
+html.dark .formula-block,
+html.dark .hyperlink-card-inline,
+html.dark .gallery-select {
+  background-color: #1e1e23 !important;
+  border-color: #2b2b32 !important;
+}
+html.dark .issue-item-active { background-color: #24242a !important; border-color: #3d3d46 !important; }
+
+html.dark .dialog-input,
+html.dark .text-input,
+html.dark .settings-input,
+html.dark .time-field,
+html.dark .model-select,
+html.dark .select-input,
+html.dark .search-input,
+html.dark .code-language-select,
+html.dark .result-box {
+  color: #e6e6ec !important;
+}
+
+html.dark .text-input:focus,
+html.dark .dialog-input:focus,
+html.dark .settings-input:focus,
+html.dark .time-field:focus,
+html.dark .search-input:focus,
+html.dark .select-input:focus,
+html.dark .model-select:focus,
+html.dark .code-language-select:focus {
+  background-color: #17171a !important;
+  border-color: #4a4a55 !important;
+}
+html.dark .text-input::placeholder,
+html.dark .dialog-input::placeholder,
+html.dark .settings-input::placeholder,
+html.dark .search-input::placeholder {
+  color: #6b6b75 !important;
+}
+
+/* 次级按钮 / 卡片悬停 */
+html.dark .stat-card:hover,
+html.dark .quick-card:hover,
+html.dark .settings-card:hover,
+html.dark .action-card:hover,
+html.dark .attachment-button:hover,
+html.dark .dialog-secondary:hover,
+html.dark .secondary-action:hover,
+html.dark .secondary-button:hover,
+html.dark .gallery-action:hover,
+html.dark .image-action:hover,
+html.dark .media-action:hover,
+html.dark .mini-button:hover,
+html.dark .model-chip:hover,
+html.dark .moment-tool:hover,
+html.dark .theme-option:hover,
+html.dark .widget-edit:hover,
+html.dark .widget-option:hover {
+  background-color: #1f1f24 !important;
+  border-color: #3d3d46 !important;
+}
+
+/* 图标容器 / 徽标 */
+html.dark .action-icon,
+html.dark .quick-icon,
+html.dark .stat-icon,
+html.dark .settings-icon,
+html.dark .badge,
+html.dark .chip-badge {
+  background-color: #212126 !important;
+  color: #aeaeb9 !important;
+}
+html.dark .widget-inline-tag { background-color: #2b2b32 !important; color: #b4b4bf !important; }
+html.dark .widget-tag {
+  background-color: #232328 !important;
+  color: #9c9ca7 !important;
+  --tw-ring-color: #3a3a43 !important;
+}
+
+/* 主按钮 / 选中态：浅底深字 */
+html.dark .primary-button,
+html.dark .primary-action,
+html.dark .attachment-button-primary,
+html.dark .gallery-action-primary,
+html.dark .image-action-primary,
+html.dark .media-action-primary,
+html.dark .issue-check-active,
+html.dark .widget-category,
+html.dark .provider-chip-active,
+html.dark .chip-active,
+html.dark .style-chip-active,
+html.dark .theme-option-active,
+html.dark .toolbar-active {
+  background-color: #f4f4f5 !important;
+  border-color: #f4f4f5 !important;
+  color: #18181b !important;
+}
+html.dark .primary-button svg,
+html.dark .primary-action svg,
+html.dark .attachment-button-primary svg,
+html.dark .image-action-primary svg,
+html.dark .media-action-primary svg,
+html.dark .issue-check-active svg,
+html.dark .widget-category svg,
+html.dark .provider-chip-active svg,
+html.dark .chip-active svg,
+html.dark .style-chip-active svg,
+html.dark .theme-option-active svg,
+html.dark .toolbar-active svg {
+  color: #18181b !important;
+}
+html.dark .primary-button:hover,
+html.dark .primary-action:hover,
+html.dark .attachment-button-primary:hover,
+html.dark .gallery-action-primary:hover,
+html.dark .image-action-primary:hover,
+html.dark .media-action-primary:hover,
+html.dark .theme-option-active:hover,
+html.dark .toolbar-active:hover {
+  background-color: #e4e4e7 !important;
+  border-color: #e4e4e7 !important;
+  color: #18181b !important;
+}
+
+/* 分段控件：容器是 bg-zinc-100，选中项要比容器亮一档 */
+html.dark .tab-active {
+  background-color: #2f2f36 !important;
+  color: #f4f4f5 !important;
+}
+
+/* 仅有文字/边框的具名类 */
+html.dark .settings-title,
+html.dark .widget-title { color: #e8e8ec !important; }
+
+html.dark .settings-label,
+html.dark .field-label,
+html.dark .tab-button,
+html.dark .toolbar-button,
+html.dark .search-icon,
+html.dark .widget-summary,
+html.dark .nav-link,
+html.dark .header-icon,
+html.dark .icon-button,
+html.dark .slash-item,
+html.dark .handle-menu-item,
+html.dark .moment-menu-item,
+html.dark .compare-line,
+html.dark .chip,
+html.dark .provider-chip,
+html.dark .style-chip,
+html.dark .title-item,
+html.dark .table-tool,
+html.dark .table-add,
+html.dark .secondary-button,
+html.dark .secondary-action,
+html.dark .dialog-secondary,
 html.dark .attachment-button,
 html.dark .gallery-action,
-html.dark .session-button,
-html.dark .icon-button,
-html.dark .card-action,
+html.dark .image-action,
+html.dark .media-action,
+html.dark .mini-button,
+html.dark .moment-tool,
+html.dark .widget-edit,
+html.dark .model-chip,
+html.dark .item-card,
+html.dark .add-item { color: #c6c6cf !important; }
+
+html.dark .settings-desc,
+html.dark .field-help,
+html.dark .model-refresh,
+html.dark .formula-empty,
+html.dark .widget-summary-empty,
 html.dark .handle-button,
-html.dark .dialog-input,
-html.dark .text-input,
-html.dark .masked-token,
-html.dark .tab-button,
-html.dark .slash-item,
-html.dark .gallery-select {
+html.dark .card-action,
+html.dark .dialog-remove,
+html.dark .moment-menu-button,
+html.dark .row-button { color: #9c9ca7 !important; }
+
+html.dark .chip,
+html.dark .provider-chip,
+html.dark .style-chip,
+html.dark .title-item,
+html.dark .issue-item,
+html.dark .dialog-remove,
+html.dark .ai-header { border-color: #2b2b32 !important; }
+html.dark .issue-check { border-color: #4a4a55 !important; }
+
+/* 文章组件编辑弹窗的子项卡片 */
+html.dark .item-card { background-color: #17171a !important; border-color: #2b2b32 !important; }
+html.dark .item-action { border-color: #2b2b32 !important; color: #9c9ca7 !important; }
+html.dark .item-action:hover { background-color: #26262b !important; color: #f4f4f5 !important; }
+html.dark .item-title { color: #c6c6cf !important; }
+html.dark .add-item { border-color: #3d3d46 !important; }
+html.dark .add-item:hover { background-color: #1f1f24 !important; border-color: #4a4a55 !important; color: #f4f4f5 !important; }
+html.dark .toolbar-divider { background-color: #2b2b32 !important; }
+
+/* 基础类与 active/primary 类会同时挂在同一个元素上（如 class="tab-button" + :class="{'tab-active': …}"），
+   上面的文字色分组会盖掉选中态配色，这里按组合再提一次优先级。 */
+html.dark .tab-button.tab-active { color: #f4f4f5 !important; }
+html.dark .chip.chip-active,
+html.dark .style-chip.style-chip-active,
+html.dark .provider-chip.provider-chip-active,
+html.dark .theme-option.theme-option-active,
+html.dark .attachment-button.attachment-button-primary,
+html.dark .image-action.image-action-primary,
+html.dark .media-action.media-action-primary { color: #18181b !important; }
+html.dark .model-chip.model-chip-active { color: #f4f4f5 !important; }
+
+html.dark .compare-line-local { background-color: rgba(245, 158, 11, 0.14) !important; color: #fcd34d !important; }
+html.dark .compare-line-remote { background-color: rgba(16, 185, 129, 0.14) !important; color: #6ee7b7 !important; }
+
+/* 其余具名类 */
+html.dark .danger-button {
   background-color: #17171a !important;
-  border-color: #2f2f36 !important;
-  color: #a8a8b3 !important;
+  border-color: rgba(248, 113, 113, 0.4) !important;
+  color: #f87171 !important;
 }
+html.dark .danger-button:hover { background-color: rgba(239, 68, 68, 0.16) !important; }
+html.dark .model-chip-active { border-color: #f4f4f5 !important; color: #f4f4f5 !important; }
+html.dark .formula-inline { border-color: #2b2b32 !important; }
+html.dark .formula-inline:hover { background-color: #1f1f24 !important; border-color: #3d3d46 !important; }
+html.dark .feed-action:hover { background-color: #26262b !important; }
+html.dark .feed-card:hover { border-color: #3d3d46 !important; }
 
-html.dark .text-input,
-html.dark .dialog-input,
-html.dark .gallery-select {
-  background-color: #1b1b1f !important;
-  color: #e4e4e7 !important;
-}
-
-html.dark .primary-button,
-html.dark .attachment-button-primary,
-html.dark .gallery-action-primary {
-  background-color: #f4f4f5 !important;
-  border-color: #f4f4f5 !important;
-  color: #18181b !important;
-}
-
-html.dark .tab-active {
-  background-color: #f4f4f5 !important;
-  color: #18181b !important;
-}
-
-html.dark .theme-option {
-  background-color: #17171a !important;
-  border-color: #2f2f36 !important;
-  color: #a8a8b3 !important;
-}
-
-html.dark .theme-option-active {
-  background-color: #f4f4f5 !important;
-  border-color: #f4f4f5 !important;
-  color: #18181b !important;
-}
-
-html.dark .settings-icon {
+/* 悬停态补回：具名类基础样式带 !important，会盖住组件内 @apply 的 hover */
+html.dark .icon-button:hover,
+html.dark .card-action:hover,
+html.dark .handle-button:hover,
+html.dark .session-button:hover,
+html.dark .row-button:hover,
+html.dark .moment-menu-button:hover,
+html.dark .dialog-remove:hover {
   background-color: #26262b !important;
-  color: #a8a8b3 !important;
+  color: #f4f4f5 !important;
+}
+html.dark .table-add:hover {
+  background-color: #f4f4f5 !important;
+  border-color: #f4f4f5 !important;
+  color: #18181b !important;
 }
 
-html.dark .van-action-sheet {
-  background-color: #17171a;
+/* `!` 前缀的工具类会与具名类同时挂在元素上（如 nav-link + !text-zinc-900），
+   上面的文字色分组会盖掉它们，这里放到最后再提一次。 */
+html.dark .\!text-zinc-900,
+html.dark .nav-link.\!text-zinc-900 { color: #f4f4f5 !important; }
+html.dark .\!bg-zinc-900.\!text-white { background-color: #f4f4f5 !important; color: #18181b !important; }
+html.dark .\!bg-zinc-900.\!text-white svg { color: #18181b !important; }
+
+/* ---------- 组件内写死的颜色 ---------- */
+/* 编辑器悬浮工具栏（EditorBubbleToolbar） */
+html.dark .bubble-bar,
+html.dark .bubble-panel {
+  border-color: #2b2b32;
+  background: #1b1b1f;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 55%);
 }
+html.dark .bubble-button { color: #c6c6cf; }
+html.dark .bubble-button:hover:not(:disabled) { background: #26262b; color: #f4f4f5; }
+html.dark .bubble-active,
+html.dark .bubble-active:hover { background: #f4f4f5; color: #18181b; }
+html.dark .bubble-danger { color: #f87171; }
+html.dark .bubble-danger:hover { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+html.dark .bubble-divider { background: #2b2b32; }
+html.dark .bubble-label-text,
+html.dark .bubble-panel-title { color: #8e8e99; }
+html.dark .bubble-option { color: #c6c6cf; }
+html.dark .bubble-option:hover,
+html.dark .bubble-option-active { background: #26262b; color: #f4f4f5; }
+html.dark .bubble-option-reset { color: #8e8e99; }
+html.dark .bubble-link-input,
+html.dark .bubble-select,
+html.dark .bubble-number {
+  border-color: #2b2b32;
+  background: #1e1e23;
+  color: #e6e6ec;
+}
+html.dark .bubble-link-input:focus,
+html.dark .bubble-select:focus,
+html.dark .bubble-number:focus { border-color: #4a4a55; }
+html.dark .bubble-checkbox { color: #8e8e99; }
+html.dark .bubble-swatch { border-color: rgb(255 255 255 / 18%); }
+html.dark .bubble-link-remove { color: #f87171; }
+html.dark .bubble-link-remove:hover { background: rgba(239, 68, 68, 0.16); }
+html.dark .bubble-link-apply { background: #f4f4f5; color: #18181b; }
 
-/* 确认框：按钮文字由组件内联的深色值决定，暗色下统一提亮，避免黑字落在深色面板上 */
-html.dark .van-dialog { background-color: #17171a !important; }
-html.dark .van-dialog__title { color: #f4f4f5 !important; }
-html.dark .van-dialog__message { color: #a1a1aa !important; }
-html.dark .van-dialog .van-button { background-color: transparent !important; }
-html.dark .van-dialog__cancel { color: #aeaeb9 !important; }
+/* 编辑器右键菜单（EditorContextMenu） */
+html.dark .context-menu {
+  border-color: #2b2b32;
+  background: #1b1b1f;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 55%);
+}
+html.dark .menu-section { color: #8e8e99; }
+html.dark .menu-item { color: #c6c6cf; }
+html.dark .menu-item:hover:not(:disabled) { background: #26262b; color: #f4f4f5; }
+html.dark .menu-item-active { background: #f4f4f5; color: #18181b; }
+html.dark .menu-divider { background: #26262b; }
 
+/* 评论操作按钮 */
+html.dark .comment-action { color: #9c9ca7; }
+html.dark .comment-action:hover { background-color: #26262b; }
+html.dark .reply-action { color: #8e8e99; }
+html.dark .reply-action:hover { background-color: #26262b; color: #c6c6cf; }
+
+/* Vant 组件细节 */
+html.dark .van-action-sheet { background-color: #17171a; }
+html.dark .van-action-sheet__cancel { color: #a3a3ad; }
+html.dark .van-checkbox__icon--checked .van-icon,
+html.dark .van-checkbox__icon--indeterminate .van-icon { color: #18181b; }
 html.dark .slash-item-active,
 html.dark .handle-menu-item:hover,
 html.dark .attachment-card:hover,
@@ -640,16 +1064,12 @@ html.dark .van-action-sheet__item.is-active {
   color: #f4f4f5 !important;
 }
 
-html.dark .secondary-button:hover,
-html.dark .attachment-button:hover,
-html.dark .gallery-action:hover,
-html.dark .icon-button:hover,
-html.dark .card-action:hover,
-html.dark .handle-button:hover,
-html.dark .session-button:hover {
-  background-color: #26262b !important;
-  color: #f4f4f5 !important;
-}
+/* 确认框：按钮文字由组件内联的深色值决定，暗色下统一提亮，避免黑字落在深色面板上 */
+html.dark .van-dialog { background-color: #17171a !important; }
+html.dark .van-dialog__title { color: #f4f4f5 !important; }
+html.dark .van-dialog__message { color: #a3a3ad !important; }
+html.dark .van-dialog .van-button { background-color: transparent !important; }
+html.dark .van-dialog__cancel { color: #aeaeb9 !important; }
 
 /* 编辑器排版 */
 html.dark .writer-editor .ProseMirror { color: #d4d4d8; }

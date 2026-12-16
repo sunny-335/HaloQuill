@@ -114,4 +114,14 @@ export const FormulaBlock = Node.create<Record<string, never>, MathStorage>({
   addStorage() {
     return { openEditor: () => {} }
   },
+  // 输入 $$E = mc^2$$ 后回车前自动转成块级公式，和 Halo 编辑器保持一致。
+  addInputRules() {
+    return [
+      nodeInputRule({
+        find: /(?:^|\s)((?:\$\$)([^$]+)(?:\$\$))$/,
+        type: this.type,
+        getAttributes: (match) => ({ content: match[2] }),
+      }),
+    ]
+  },
 })

@@ -7,7 +7,7 @@
         <code class="widget-tag">{{ node.attrs.tag }}</code>
         <button type="button" class="widget-edit" @click.stop="edit">编辑</button>
       </div>
-      <p class="widget-summary" :class="{ 'widget-summary-empty': !summary }">{{ summary || definition?.description || '文章组件' }}</p>
+      <div class="widget-preview cw-preview" v-html="previewHtml" />
     </div>
   </NodeViewWrapper>
 </template>
@@ -15,27 +15,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
-import { contentWidgetText, findContentWidget } from './contentWidgetCatalog'
+import { findContentWidget } from './contentWidgetCatalog'
+import { renderContentWidgetPreview } from './contentWidgetPreview'
 
 const props = defineProps(nodeViewProps)
 
 const definition = computed(() => findContentWidget(String(props.node.attrs.tag ?? '')))
-const summary = computed(() => {
-  const html = contentWidgetText(String(props.node.attrs.html ?? ''))
-  if (html) return html.length > 180 ? `${html.slice(0, 180)}…` : html
-  const attrs = (props.node.attrs.attrs ?? {}) as Record<string, string>
-  const pieces = [
-    attrs.title,
-    attrs.label,
-    attrs.caption,
-    attrs.description,
-    attrs.href,
-    attrs.src,
-    attrs.bvid ? `BV ${attrs.bvid}` : '',
-    attrs.value ? `${attrs.value}${attrs.max ? `/${attrs.max}` : ''}` : '',
-  ]
-  return pieces.filter(Boolean).join(' · ')
-})
+const previewHtml = computed(() => renderContentWidgetPreview(
+  String(props.node.attrs.tag ?? ''),
+  (props.node.attrs.attrs ?? {}) as Record<string, string>,
+  String(props.node.attrs.html ?? ''),
+))
 
 function edit(): void {
   const position = props.getPos()
@@ -50,7 +40,7 @@ function edit(): void {
 }
 
 .widget-shell {
-  @apply rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 py-2.5 transition hover:border-zinc-300;
+  @apply rounded-xl border border-zinc-200 bg-white px-3 py-2.5 transition hover:border-zinc-300;
 }
 
 .widget-head {
@@ -73,11 +63,7 @@ function edit(): void {
   @apply ml-auto rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-900;
 }
 
-.widget-summary {
-  @apply mt-1.5 line-clamp-3 whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-500;
-}
-
-.widget-summary-empty {
-  @apply text-zinc-400;
+.widget-preview {
+  @apply mt-2.5;
 }
 </style>

@@ -22,6 +22,28 @@ export interface ContentWidgetField {
   placeholder?: string
 }
 
+/** 列表类组件的子项配置：聊天消息、标签页、步骤、时间线等都按「一项一条」编辑。 */
+export interface ContentWidgetListConfig {
+  /** 子项标签，如 xhhao-com-chat-item。 */
+  childTag: string
+  /** 子项外层容器标签（如 ul）；为空表示直接把子项拼在一起。 */
+  wrapperTag?: string
+  /** 新建子项时的默认属性。 */
+  defaults?: Record<string, string>
+  /** 新建子项时的默认内容。 */
+  contentDefault?: string
+  /** 子项可编辑字段。 */
+  fields: ContentWidgetField[]
+  contentLabel?: string
+  contentPlaceholder?: string
+  /** 把子项字段同步成父元素属性（如标签页的 tabs）。 */
+  syncAttribute?: {
+    attribute: string
+    field: string
+    separator?: string
+  }
+}
+
 export interface ContentWidgetDefinition {
   tag: string
   title: string
@@ -35,6 +57,8 @@ export interface ContentWidgetDefinition {
   contentLabel?: string
   contentPlaceholder?: string
   fields: ContentWidgetField[]
+  /** 列表类组件的子项配置，存在时编辑弹窗按子项逐条编辑。 */
+  list?: ContentWidgetListConfig
   /** 子元素标签：只在解析旧文章时识别，不出现在组件选择器里。 */
   nested?: boolean
 }
@@ -85,6 +109,14 @@ const ACTION_BUTTON_PRESET_OPTIONS = options(
 const ACTION_BUTTON_SHAPE_OPTIONS = options(['square', '小圆角'], ['rounded', '圆角'], ['pill', '胶囊'])
 
 const ICON_POSITION_OPTIONS = options(['none', '不显示'], ['before', '文字前'], ['after', '文字后'])
+
+const ICON_NAME_OPTIONS = options(
+  ['', '跟随默认'], ['info', '信息'], ['lightbulb', '灯泡'], ['alert-triangle', '警告三角'],
+  ['alert-circle', '警告圆形'], ['check-circle', '勾选'], ['help-circle', '问号'], ['x-circle', '叉号'],
+  ['bug', 'Bug'], ['quote', '引用'], ['flask-conical', '实验'], ['copy', '复制'], ['play', '播放'],
+  ['file-text', '文档'], ['image', '图片'], ['book-open', '书本'], ['external-link', '外链'],
+  ['link', '链接'], ['sparkles', '闪光'], ['rocket', '火箭'], ['heart', '爱心'], ['star', '星标'],
+)
 
 const text = (name: string, label: string, placeholder?: string): ContentWidgetField => (
   { name, label, type: 'text', placeholder }
@@ -137,7 +169,7 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
       text('accent-color', '强调色', '留空时跟随类型'),
       text('background-color', '背景色', '留空时跟随类型'),
       text('text-color', '文字色', '留空时跟随类型'),
-      text('icon-name', '常用图标'),
+      select('icon-name', '常用图标', ICON_NAME_OPTIONS),
       text('icon', '自定义图标', 'SVG、Emoji 或图片 URL'),
     ],
   },
@@ -187,10 +219,16 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '面板 HTML',
     contentPlaceholder: '每个 <xhhao-com-tab-panel> 是一个页签，标签名由 tabs 属性用英文逗号分隔',
     fields: [
-      text('tabs', '标签名称', '介绍,示例'),
-      text('active', '激活序号', '1'),
+      text('active', '默认激活序号', '1'),
       checkbox('center', '居中显示'),
     ],
+    list: {
+      childTag: 'xhhao-com-tab-panel',
+      contentDefault: '这里写标签页内容。',
+      fields: [text('title', '页签名称', '介绍')],
+      contentLabel: '面板内容',
+      syncAttribute: { attribute: 'tabs', field: 'title', separator: ',' },
+    },
   },
   {
     tag: 'xhhao-com-tab-panel',
@@ -226,6 +264,12 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '分栏 HTML',
     contentPlaceholder: '每个 <div> 是一栏',
     fields: [text('cols', '列数', '2'), text('gap', '间距', '1rem')],
+    list: {
+      childTag: 'div',
+      contentDefault: '这里写这一栏的内容。',
+      fields: [],
+      contentLabel: '栏目内容',
+    },
   },
   {
     tag: 'xhhao-com-stepper',
@@ -238,6 +282,12 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '步骤 HTML',
     contentPlaceholder: '每个 <xhhao-com-step title="标题"> 是一个步骤',
     fields: [],
+    list: {
+      childTag: 'xhhao-com-step',
+      contentDefault: '说明这个步骤要做什么。',
+      fields: [text('title', '步骤标题', '第一步')],
+      contentLabel: '步骤说明',
+    },
   },
   {
     tag: 'xhhao-com-step',
@@ -262,6 +312,12 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '时间线 HTML',
     contentPlaceholder: '每个 <xhhao-com-timeline-item time="时间"> 是一个节点',
     fields: [],
+    list: {
+      childTag: 'xhhao-com-timeline-item',
+      contentDefault: '这里写事件内容。',
+      fields: [text('time', '时间', '09:00')],
+      contentLabel: '事件内容',
+    },
   },
   {
     tag: 'xhhao-com-timeline-item',
@@ -286,6 +342,13 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '列表 HTML',
     contentPlaceholder: '使用 <ul><li>…</li></ul> 书写卡片',
     fields: [],
+    list: {
+      childTag: 'li',
+      wrapperTag: 'ul',
+      contentDefault: '这里写卡片内容。',
+      fields: [],
+      contentLabel: '卡片内容',
+    },
   },
   {
     tag: 'xhhao-com-link-card',
@@ -310,7 +373,7 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
       text('text-color', '文字色'),
       checkbox('show-image', '显示右侧预览图'),
       text('image', '预览图 URL'),
-      text('icon-name', '常用图标'),
+      select('icon-name', '常用图标', ICON_NAME_OPTIONS),
       text('icon', '自定义图标', 'SVG、Emoji 或图片 URL'),
     ],
   },
@@ -353,6 +416,14 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '命令 HTML',
     contentPlaceholder: '每个 <xhhao-com-command prompt="$"> 是一条命令',
     fields: [text('title', '标题', '部署命令')],
+    list: {
+      childTag: 'xhhao-com-command',
+      defaults: { prompt: '$' },
+      contentDefault: 'pnpm install',
+      fields: [text('prompt', '提示符', '$')],
+      contentLabel: '命令',
+      contentPlaceholder: 'pnpm install',
+    },
   },
   {
     tag: 'xhhao-com-key',
@@ -383,6 +454,20 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '消息 HTML',
     contentPlaceholder: '每个 <xhhao-com-chat-item name="昵称"> 是一条消息',
     fields: [],
+    list: {
+      childTag: 'xhhao-com-chat-item',
+      defaults: { name: '我' },
+      contentDefault: '这里写消息内容。',
+      fields: [
+        text('name', '昵称', '小明'),
+        text('avatar', '头像 URL', 'https://...'),
+        text('badge', '徽标', '作者'),
+        checkbox('self', '自己'),
+        checkbox('system', '系统消息'),
+      ],
+      contentLabel: '消息内容',
+      contentPlaceholder: '这里写消息内容。',
+    },
   },
   {
     tag: 'xhhao-com-chat-item',
@@ -473,6 +558,12 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
     contentLabel: '任务 HTML',
     contentPlaceholder: '每个 <xhhao-com-task> 是一项任务，勾选状态用 checked 属性',
     fields: [],
+    list: {
+      childTag: 'xhhao-com-task',
+      contentDefault: '待完成事项',
+      fields: [checkbox('checked', '已完成')],
+      contentLabel: '任务内容',
+    },
   },
   {
     tag: 'xhhao-com-task',
@@ -566,7 +657,7 @@ export const CONTENT_WIDGETS: ContentWidgetDefinition[] = [
       text('gradient-end', '渐变结束色'),
       text('text-color', '文字与图标色'),
       select('icon-position', '图标位置', ICON_POSITION_OPTIONS),
-      text('icon-name', '常用图标'),
+      select('icon-name', '常用图标', ICON_NAME_OPTIONS),
       text('icon', '自定义图标'),
     ],
   },
